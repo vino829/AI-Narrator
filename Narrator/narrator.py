@@ -73,9 +73,9 @@ def load_input(input_path: str) -> dict:
 
 def load_voices(voices_path: str) -> dict:
     """Load voice profiles. Resolves relative seed_audio paths against
-    the parent directory of the voices file (i.e. Narrator/)."""
+    the parent directory of the voices file (i.e. the project directory)."""
     voices_file = Path(voices_path)
-    base_dir = voices_file.parent.parent  # voices.json is in voices/, base is Narrator/
+    base_dir = voices_file.parent.parent  # voices.json is in voices/, base is project dir
 
     with open(voices_path, "r", encoding="utf-8") as f:
         voices = json.load(f)
@@ -366,11 +366,11 @@ def synthesize(
 if __name__ == "__main__":
     import sys
 
-    base = Path(__file__).resolve().parent.parent
+    if len(sys.argv) < 4:
+        print("Usage: narrator.py <input.json> <voices.json> <output_dir> [model_path]")
+        sys.exit(1)
 
-    input_file = sys.argv[1] if len(sys.argv) > 1 else str(base / "Narrator" / "input" / "example.json")
-    voices_file = sys.argv[2] if len(sys.argv) > 2 else str(base / "Narrator" / "voices" / "voices.json")
-    output_path = sys.argv[3] if len(sys.argv) > 3 else str(base / "Narrator" / "output")
+    base = Path(__file__).resolve().parent.parent
     model_dir = sys.argv[4] if len(sys.argv) > 4 else str(base / "models" / "VoxCPM2")
 
-    synthesize(input_file, voices_file, output_path, model_dir)
+    synthesize(sys.argv[1], sys.argv[2], sys.argv[3], model_dir)

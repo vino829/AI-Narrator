@@ -228,22 +228,10 @@ def select_seeds(voices_path: str, candidates_dir: str):
 
 
 def main():
-    base = Path(__file__).resolve().parent.parent
-    narrator_dir = base / "Narrator"
-    voices_path = narrator_dir / "voices" / "voices.json"
-    voices_dir = narrator_dir / "voices"
-    model_path = base / "models" / "VoxCPM2"
-
-    if "--select" in sys.argv:
-        select_seeds(str(voices_path), str(voices_dir))
-    else:
-        model = load_model(str(model_path))
-        generate_candidates(
-            model,
-            voices_path=str(voices_path),
-            output_dir=str(voices_dir),
-            model_path=str(model_path),
-        )
+    print("Usage: use cli.py seed -p <project> instead.")
+    print("  cli.py seed -p <project>          # generate candidates")
+    print("  cli.py seed -p <project> --select  # select best candidate")
+    sys.exit(1)
 
 
 if __name__ == "__main__":

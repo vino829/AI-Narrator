@@ -1,9 +1,10 @@
 """
 AI Narrator - CLI entry point.
-Provides subcommands: generate, seed, test.
+Provides subcommands: generate, seed, test, init.
 """
 
 import argparse
+import shutil
 import sys
 from pathlib import Path
 
@@ -37,30 +38,56 @@ def load_config(config_path: str | None = None) -> dict:
     return merged
 
 
-def resolve_paths(args, config: dict) -> dict:
-    """Resolve default paths relative to Narrator/ directory."""
+def resolve_project_dir(project_name: str) -> Path:
+    """Resolve a project name to its directory under projects/."""
     narrator_dir = Path(__file__).resolve().parent
-    base_dir = narrator_dir.parent
+    project_dir = narrator_dir / "projects" / project_name
+    if not project_dir.exists():
+        print(f"Error: project '{project_name}' not found at {project_dir}")
+        sys.exit(1)
+    return project_dir
 
-    if not args.voices:
-        args.voices = str(narrator_dir / "voices" / "voices.json")
-    if hasattr(args, "output_dir") and not args.output_dir:
-        args.output_dir = str(narrator_dir / "output")
 
-    # Model path from config or default
+def resolve_model_path(config: dict) -> str:
+    """Resolve model path from config, relative to repo root."""
+    base_dir = Path(__file__).resolve().parent.parent
     model_path = config.get("model", {}).get("path", "./models/VoxCPM2")
     if not Path(model_path).is_absolute():
         model_path = str((base_dir / model_path).resolve())
-
     return model_path
 
 
 # -- Subcommand handlers --
 
+def cmd_init(args):
+    """Handle the 'init' subcommand: create a new project from template."""
+    narrator_dir = Path(__file__).resolve().parent
+    template_dir = narrator_dir / "projects" / ".template"
+    project_dir = narrator_dir / "projects" / args.name
+
+    if project_dir.exists():
+        print(f"Error: project '{args.name}' already exists at {project_dir}")
+        sys.exit(1)
+
+    shutil.copytree(template_dir, project_dir)
+    print(f"Created project: {project_dir}")
+    print(f"  raw/      - place raw novel text (one .md per chapter)")
+    print(f"  input/    - annotated JSON (one .json per chapter)")
+    print(f"  output/   - generated audio output")
+    print(f"  voices/   - character seed audios + voices.json")
+
+
 def cmd_generate(args):
     """Handle the 'generate' subcommand."""
     config = load_config(args.config)
-    model_path = resolve_paths(args, config)
+    model_path = resolve_model_path(config)
+    project_dir = resolve_project_dir(args.project)
+
+    # Resolve paths from project directory
+    input_path = str(project_dir / "input" / args.chapter)
+    voices_path = str(project_dir / "voices" / "voices.json")
+    chapter_stem = Path(args.chapter).stem  # e.g. "ch01"
+    output_dir = str(project_dir / "output" / chapter_stem)
 
     # CLI overrides
     if args.format:
@@ -70,9 +97,9 @@ def cmd_generate(args):
     from narrator import synthesize
 
     synthesize(
-        input_path=args.input,
-        voices_path=args.voices,
-        output_dir=args.output_dir,
+        input_path=input_path,
+        voices_path=voices_path,
+        output_dir=output_dir,
         model_path=model_path,
         config=config,
         force=args.force,
@@ -83,23 +110,22 @@ def cmd_generate(args):
 def cmd_seed(args):
     """Handle the 'seed' subcommand."""
     config = load_config(args.config)
-    model_path = resolve_paths(args, config)
+    model_path = resolve_model_path(config)
+    project_dir = resolve_project_dir(args.project)
 
-    narrator_dir = Path(__file__).resolve().parent
-
-    if not args.output_dir:
-        args.output_dir = str(narrator_dir / "voices")
+    voices_path = str(project_dir / "voices" / "voices.json")
+    output_dir = str(project_dir / "voices")
 
     from seed_generator import generate_candidates, select_seeds, load_model
 
     if args.select:
-        select_seeds(args.voices, args.output_dir)
+        select_seeds(voices_path, output_dir)
     else:
         model = load_model(model_path)
         generate_candidates(
             model,
-            voices_path=args.voices,
-            output_dir=args.output_dir,
+            voices_path=voices_path,
+            output_dir=output_dir,
             model_path=model_path,
             num_candidates=args.candidates,
         )
@@ -108,12 +134,7 @@ def cmd_seed(args):
 def cmd_test(args):
     """Handle the 'test' subcommand."""
     config = load_config(args.config)
-    narrator_dir = Path(__file__).resolve().parent
-    base_dir = narrator_dir.parent
-
-    model_path = config.get("model", {}).get("path", "./models/VoxCPM2")
-    if not Path(model_path).is_absolute():
-        model_path = str((base_dir / model_path).resolve())
+    model_path = resolve_model_path(config)
 
     from narrator import load_model
 
@@ -159,11 +180,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command", required=True)
 
+    # -- init --
+    p_init = sub.add_parser("init", help="Create a new project from template")
+    p_init.add_argument("name", help="Project name (will create projects/<name>/)")
+    p_init.set_defaults(func=cmd_init)
+
     # -- generate --
     p_gen = sub.add_parser("generate", help="Generate audiobook from annotated JSON")
-    p_gen.add_argument("-i", "--input", required=True, help="Input JSON file path")
-    p_gen.add_argument("-v", "--voices", default="", help="voices.json path (default: voices/voices.json)")
-    p_gen.add_argument("-o", "--output-dir", default="", help="Output directory (default: output/)")
+    p_gen.add_argument("-p", "--project", required=True, help="Project name under projects/")
+    p_gen.add_argument("-c", "--chapter", required=True, help="Chapter JSON filename (e.g. ch01.json)")
     p_gen.add_argument(
         "-f", "--format",
         choices=["wav", "segments", "both"],
@@ -175,8 +200,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # -- seed --
     p_seed = sub.add_parser("seed", help="Generate or select seed audios for characters")
-    p_seed.add_argument("-v", "--voices", default="", help="voices.json path")
-    p_seed.add_argument("-o", "--output-dir", default="", help="Output directory for seed files")
+    p_seed.add_argument("-p", "--project", required=True, help="Project name under projects/")
     p_seed.add_argument("-n", "--candidates", type=int, default=3, help="Number of candidates per role (default: 3)")
     p_seed.add_argument("--select", action="store_true", help="Enter interactive selection mode")
     p_seed.set_defaults(func=cmd_seed)

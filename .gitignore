@@ -12,13 +12,15 @@ build/
 models/
 
 # Generated output
-Narrator/output/
 test_*.wav
 consistency_test_*.wav
 test_results/
 
-# Voice seed audios (generated, not tracked)
-Narrator/voices/*.wav
+# Project data (generated audio + seed wavs, per-project)
+Narrator/projects/*/output/
+Narrator/projects/*/voices/*.wav
+# Keep template structure tracked
+!Narrator/projects/.template/
 
 # Experiment results
 Narrator/experiments/*_results/
