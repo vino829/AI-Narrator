@@ -95,23 +95,25 @@ def load_voices(voices_path: str) -> dict:
 def build_text(segment: dict, voice: dict | None) -> str:
     """Build the text prompt for TTS generation.
 
-    - Voice Design mode (no seed_audio): prepend voice description + emotion
-    - Controllable Cloning mode (has seed_audio): prepend emotion only
+    - Voice Design mode (no seed_audio): prepend voice description + style
+    - Controllable Cloning mode (has seed_audio): prepend style only
+
+    `style` is a free-form description of delivery (e.g. "語速略快，語氣輕快歡樂").
     """
     text = segment["text"]
-    emotion = segment.get("emotion", "")
+    style = segment.get("style", "")
     has_seed = voice and voice.get("seed_audio")
 
     if has_seed:
-        # Cloning mode: emotion prefix only
-        if emotion:
-            return f"({emotion}){text}"
+        # Cloning mode: style prefix only
+        if style:
+            return f"({style}){text}"
         return text
     else:
-        # Voice Design mode: description + emotion
+        # Voice Design mode: description + style
         desc = voice["description"] if voice else ""
-        if emotion:
-            return f"({desc}，{emotion}){text}"
+        if style:
+            return f"({desc}，{style}){text}"
         if desc:
             return f"({desc}){text}"
         return text

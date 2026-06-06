@@ -76,7 +76,7 @@ def tmp_workspace(tmp_path):
         "chapter": "第一章",
         "segments": [
             {"role": "narrator", "text": "旁白第一句。"},
-            {"role": "角色A", "emotion": "happy", "text": "角色A的台詞！"},
+            {"role": "角色A", "style": "語氣輕快歡樂", "text": "角色A的台詞！"},
             {"role": "narrator", "text": "旁白第二句。"},
             {"role": "角色A", "text": ""},  # empty — should be skipped
             {"role": "角色A", "text": "角色A第二句。"},
@@ -220,28 +220,28 @@ class TestCLIParsing:
 # ---------------------------------------------------------------------------
 
 class TestBuildText:
-    def test_cloning_mode_with_emotion(self):
+    def test_cloning_mode_with_style(self):
         from narrator import build_text
 
-        seg = {"text": "你好", "emotion": "angry"}
+        seg = {"text": "你好", "style": "語速快，語氣暴躁"}
         voice = {"description": "年輕女性", "seed_audio": "ref.wav"}
-        assert build_text(seg, voice) == "(angry)你好"
+        assert build_text(seg, voice) == "(語速快，語氣暴躁)你好"
 
-    def test_cloning_mode_no_emotion(self):
+    def test_cloning_mode_no_style(self):
         from narrator import build_text
 
         seg = {"text": "你好"}
         voice = {"description": "年輕女性", "seed_audio": "ref.wav"}
         assert build_text(seg, voice) == "你好"
 
-    def test_voice_design_with_emotion(self):
+    def test_voice_design_with_style(self):
         from narrator import build_text
 
-        seg = {"text": "你好", "emotion": "happy"}
+        seg = {"text": "你好", "style": "語氣輕快歡樂"}
         voice = {"description": "年輕女性", "seed_audio": None}
-        assert build_text(seg, voice) == "(年輕女性，happy)你好"
+        assert build_text(seg, voice) == "(年輕女性，語氣輕快歡樂)你好"
 
-    def test_voice_design_no_emotion(self):
+    def test_voice_design_no_style(self):
         from narrator import build_text
 
         seg = {"text": "你好"}

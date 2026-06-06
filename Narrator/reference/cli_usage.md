@@ -161,7 +161,7 @@ output:
     },
     {
       "role": "角色名",
-      "emotion": "情緒描述（可選）",
+      "style": "語氣/語速描述（可選）",
       "text": "角色台詞。"
     }
   ]
@@ -174,7 +174,7 @@ output:
 - `chapter`：章節名（可選）
 - `segments[].role`：角色名，必須與 `voices.json` 中的 key 對應
 - `segments[].text`：台詞或旁白文字
-- `segments[].emotion`：情緒描述（可選），如 `melancholic`、`angry`、`surprised`
+- `segments[].style`：語氣/語速描述（可選），如 `"語速略慢，語氣低沉沉重"`
 
 ---
 
