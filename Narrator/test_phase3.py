@@ -161,13 +161,12 @@ class TestCLIParsing:
 
         parser = build_parser()
         args = parser.parse_args([
-            "generate", "-i", "input.json", "-v", "voices.json",
-            "-o", "out/", "-f", "segments", "--force",
+            "generate", "-p", "test_project", "-c", "ch01.json",
+            "-f", "segments", "--force",
         ])
         assert args.command == "generate"
-        assert args.input == "input.json"
-        assert args.voices == "voices.json"
-        assert args.output_dir == "out/"
+        assert args.project == "test_project"
+        assert args.chapter == "ch01.json"
         assert args.format == "segments"
         assert args.force is True
 
@@ -175,8 +174,9 @@ class TestCLIParsing:
         from cli import build_parser
 
         parser = build_parser()
-        args = parser.parse_args(["seed", "-n", "5", "--select"])
+        args = parser.parse_args(["seed", "-p", "test_project", "-n", "5", "--select"])
         assert args.command == "seed"
+        assert args.project == "test_project"
         assert args.candidates == 5
         assert args.select is True
 
@@ -212,7 +212,7 @@ class TestCLIParsing:
 
         parser = build_parser()
         with pytest.raises(SystemExit):
-            parser.parse_args(["generate", "-i", "x.json", "-f", "mp3"])
+            parser.parse_args(["generate", "-p", "x", "-c", "ch01.json", "-f", "mp3"])
 
 
 # ---------------------------------------------------------------------------
