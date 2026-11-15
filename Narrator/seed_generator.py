@@ -77,6 +77,7 @@ def generate_candidates(
     output_dir: str,
     model_path: str = "./models/VoxCPM2",
     num_candidates: int = NUM_CANDIDATES,
+    roles: list[str] | None = None,
 ):
     """Generate candidate seed audios for roles missing seed_audio."""
     voices_path = Path(voices_path)
@@ -87,11 +88,22 @@ def generate_candidates(
         voices = json.load(f)
 
     # Find roles that need seeds
-    roles_to_generate = [
-        (role, profile)
-        for role, profile in voices.items()
-        if not profile.get("seed_audio")
-    ]
+    if roles:
+        # Only process specified roles, regardless of existing seed_audio
+        missing = [r for r in roles if r not in voices]
+        if missing:
+            log.warning("Role(s) not found in voices.json: %s", ", ".join(missing))
+        roles_to_generate = [
+            (role, voices[role])
+            for role in roles
+            if role in voices
+        ]
+    else:
+        roles_to_generate = [
+            (role, profile)
+            for role, profile in voices.items()
+            if not profile.get("seed_audio")
+        ]
 
     if not roles_to_generate:
         log.info("All roles already have seed_audio. Nothing to generate.")
@@ -145,7 +157,7 @@ def generate_candidates(
     print("=" * 50)
 
 
-def select_seeds(voices_path: str, candidates_dir: str):
+def select_seeds(voices_path: str, candidates_dir: str, roles: list[str] | None = None):
     """Interactive CLI to select the best candidate for each role."""
     voices_path = Path(voices_path)
     candidates_dir = Path(candidates_dir)
@@ -153,9 +165,12 @@ def select_seeds(voices_path: str, candidates_dir: str):
     with open(voices_path, "r", encoding="utf-8") as f:
         voices = json.load(f)
 
-    roles_to_select = [
-        role for role, profile in voices.items() if not profile.get("seed_audio")
-    ]
+    if roles:
+        roles_to_select = [r for r in roles if r in voices]
+    else:
+        roles_to_select = [
+            role for role, profile in voices.items() if not profile.get("seed_audio")
+        ]
 
     if not roles_to_select:
         print("All roles already have seed_audio assigned.")

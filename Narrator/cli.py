@@ -118,8 +118,10 @@ def cmd_seed(args):
 
     from seed_generator import generate_candidates, select_seeds, load_model
 
+    roles = args.role if args.role else None
+
     if args.select:
-        select_seeds(voices_path, output_dir)
+        select_seeds(voices_path, output_dir, roles=roles)
     else:
         model = load_model(model_path)
         generate_candidates(
@@ -128,6 +130,7 @@ def cmd_seed(args):
             output_dir=output_dir,
             model_path=model_path,
             num_candidates=args.candidates,
+            roles=roles,
         )
 
 
@@ -201,6 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
     # -- seed --
     p_seed = sub.add_parser("seed", help="Generate or select seed audios for characters")
     p_seed.add_argument("-p", "--project", required=True, help="Project name under projects/")
+    p_seed.add_argument("-r", "--role", nargs="+", help="Only process specific role(s) (e.g. -r 角色A 角色B)")
     p_seed.add_argument("-n", "--candidates", type=int, default=3, help="Number of candidates per role (default: 3)")
     p_seed.add_argument("--select", action="store_true", help="Enter interactive selection mode")
     p_seed.set_defaults(func=cmd_seed)

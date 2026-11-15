@@ -5,6 +5,7 @@ model:
 generation:
   cfg_value: 2.0
   inference_timesteps: 10
+  clone_mode: ultimate    # controllable / ultimate
 
 silence:
   same_role: 300          # ms

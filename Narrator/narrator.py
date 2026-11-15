@@ -92,23 +92,29 @@ def load_voices(voices_path: str) -> dict:
     return voices
 
 
-def build_text(segment: dict, voice: dict | None) -> str:
+def build_text(segment: dict, voice: dict | None, clone_mode: str = "controllable") -> str:
     """Build the text prompt for TTS generation.
 
-    - Voice Design mode (no seed_audio): prepend voice description + style
-    - Controllable Cloning mode (has seed_audio): prepend style only
+    clone_mode controls how text is formatted when seed_audio is available:
+    - "controllable": prepend style tag (default neutral if omitted)
+    - "ultimate": no style tag, raw text only (maximum voice fidelity)
 
-    `style` is a free-form description of delivery (e.g. "語速略快，語氣輕快歡樂").
+    Without seed_audio, Voice Design mode is always used (description + style).
     """
     text = segment["text"]
     style = segment.get("style", "")
     has_seed = voice and voice.get("seed_audio")
 
     if has_seed:
-        # Cloning mode: style prefix only
-        if style:
+        if clone_mode == "ultimate":
+            # Ultimate Cloning: raw text, no style prefix
+            return text
+        else:
+            # Controllable Cloning: style prefix
+            # Default to neutral delivery to prevent random emotional drift
+            if not style:
+                style = "語氣平穩自然"
             return f"({style}){text}"
-        return text
     else:
         # Voice Design mode: description + style
         desc = voice["description"] if voice else ""
@@ -121,8 +127,10 @@ def build_text(segment: dict, voice: dict | None) -> str:
 
 def generate_segment(model, segment: dict, voice: dict | None, config: dict) -> np.ndarray:
     """Generate audio for a single segment."""
-    prompt = build_text(segment, voice)
+    clone_mode = config.get("generation", {}).get("clone_mode", "controllable")
+    prompt = build_text(segment, voice, clone_mode=clone_mode)
     seed_audio = voice.get("seed_audio") if voice else None
+    prompt_text = voice.get("prompt_text") if voice else None
     cfg = voice.get("cfg_value", config["generation"]["cfg_value"]) if voice else config["generation"]["cfg_value"]
 
     kwargs = {
@@ -131,7 +139,13 @@ def generate_segment(model, segment: dict, voice: dict | None, config: dict) -> 
         "inference_timesteps": config["generation"]["inference_timesteps"],
     }
     if seed_audio:
-        kwargs["reference_wav_path"] = seed_audio
+        if clone_mode == "ultimate" and prompt_text:
+            # Ultimate Cloning: prompt_wav + prompt_text + reference_wav
+            kwargs["prompt_wav_path"] = seed_audio
+            kwargs["prompt_text"] = prompt_text
+            kwargs["reference_wav_path"] = seed_audio
+        else:
+            kwargs["reference_wav_path"] = seed_audio
 
     return model.generate(**kwargs)
 

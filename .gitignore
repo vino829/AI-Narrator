@@ -16,10 +16,8 @@ test_*.wav
 consistency_test_*.wav
 test_results/
 
-# Project data (generated audio + seed wavs, per-project)
-Narrator/projects/*/output/
-Narrator/projects/*/voices/*.wav
-# Keep template structure tracked
+# Project data (per-project works are private; only the template is tracked)
+Narrator/projects/*
 !Narrator/projects/.template/
 
 # Experiment results

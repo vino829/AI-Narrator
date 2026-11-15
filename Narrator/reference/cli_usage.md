@@ -10,21 +10,36 @@ cd "AI Narrator/Narrator"
 
 ## 子命令
 
+### `init` — 建立新作品
+
+從模板建立新的作品資料夾。
+
+```bash
+python cli.py init 作品名
+```
+
+**參數：**
+
+| 參數 | 說明 |
+|------|------|
+| `name` | 作品名稱（會建立 `projects/<name>/`） |
+
+---
+
 ### `generate` — 生成有聲書
 
 從標註好的 JSON 輸入檔生成多角色有聲書。
 
 ```bash
-python cli.py generate --input input/example.json
+python cli.py generate -p 作品名 -c ch01.json
 ```
 
 **參數：**
 
 | 參數 | 縮寫 | 說明 | 預設值 |
 |------|------|------|--------|
-| `--input` | `-i` | 輸入 JSON 檔路徑 | （必填） |
-| `--voices` | `-v` | voices.json 路徑 | `voices/voices.json` |
-| `--output-dir` | `-o` | 輸出目錄 | `output/` |
+| `--project` | `-p` | 作品名稱（`projects/` 下的資料夾） | （必填） |
+| `--chapter` | `-c` | 章節 JSON 檔名（如 `ch01.json`） | （必填） |
 | `--format` | `-f` | 輸出格式：`wav` / `segments` / `both` | `both`（config.yaml） |
 | `--force` | | 強制重新生成所有段落 | `false` |
 | `--config` | | config.yaml 路徑 | `config.yaml` |
@@ -37,65 +52,73 @@ python cli.py generate --input input/example.json
 
 **斷點續傳：**
 
-程式會自動偵測 `output/segments/` 中已存在的分段檔案，跳過已生成的段落。使用 `--force` 可強制全部重新生成。
+程式會自動偵測 `output/<chapter>/segments/` 中已存在的分段檔案，跳過已生成的段落。使用 `--force` 可強制全部重新生成。
 
 **範例：**
 
 ```bash
 # 基本用法
-python cli.py generate -i input/example.json
+python cli.py generate -p 作品名 -c ch01.json
 
-# 指定輸出目錄和格式
-python cli.py generate -i input/novel_ch1.json -o output/ch1 -f wav
+# 指定輸出格式
+python cli.py generate -p 作品名 -c ch01.json -f wav
 
 # 強制重新生成
-python cli.py generate -i input/example.json --force
-
-# 使用自訂 config
-python cli.py generate -i input/example.json --config my_config.yaml
+python cli.py generate -p 作品名 -c ch01.json --force
 ```
 
 ---
 
 ### `seed` — 生成種子音頻
 
-為 `voices.json` 中尚未指定 `seed_audio` 的角色生成候選種子音頻。
+為 `voices.json` 中的角色生成候選種子音頻。
 
 ```bash
-# 生成候選
-python cli.py seed
+# 生成所有缺少 seed_audio 的角色的候選
+python cli.py seed -p 作品名
 
 # 指定候選數量
-python cli.py seed --candidates 5
+python cli.py seed -p 作品名 -n 5
+
+# 只生成特定角色
+python cli.py seed -p 作品名 -r 角色A -n 5
+
+# 同時生成多個角色
+python cli.py seed -p 作品名 -r 角色A 角色B -n 5
 
 # 進入選擇模式（互動式 CLI）
-python cli.py seed --select
+python cli.py seed -p 作品名 --select
+
+# 只選擇特定角色
+python cli.py seed -p 作品名 --select -r 角色A
 ```
 
 **參數：**
 
 | 參數 | 縮寫 | 說明 | 預設值 |
 |------|------|------|--------|
-| `--voices` | `-v` | voices.json 路徑 | `voices/voices.json` |
-| `--output-dir` | `-o` | 種子音頻輸出目錄 | `voices/` |
+| `--project` | `-p` | 作品名稱 | （必填） |
+| `--role` | `-r` | 指定角色名稱（可多個） | 全部缺少 seed_audio 的角色 |
 | `--candidates` | `-n` | 每個角色的候選數量 | `3` |
 | `--select` | | 進入互動選擇模式 | `false` |
 
+**備註：** 指定 `-r` 時會無視 `seed_audio` 是否已存在，強制重新生成，方便對已有 seed 的角色重跑。
+
 **工作流程：**
 
-1. 執行 `python cli.py seed` 生成候選音頻
+1. 執行 `python cli.py seed -p 作品名` 生成候選音頻
 2. 手動試聽候選檔案（如 `voices/narrator_candidate_0.wav`）
-3. 執行 `python cli.py seed --select` 選擇最佳候選
+3. 執行 `python cli.py seed -p 作品名 --select` 選擇最佳候選
 4. 選定後 `voices.json` 會自動更新 `seed_audio` 路徑
 
 ---
 
 ### `test` — 單句快速測試
 
-快速生成單句語音，用於測試模型或調整參數。
+快速生成單句語音，用於測試模型或調整參數。與作品無關。
 
 ```bash
-python cli.py test --text "你好，這是一段測試語音。"
+python cli.py test -t "你好，這是一段測試語音。"
 ```
 
 **參數：**
@@ -181,11 +204,11 @@ output:
 ## 輸出結構
 
 ```
-output/
+projects/<作品名>/output/<chapter>/
   segments/
     001_narrator.wav
     002_李明.wav
     003_narrator.wav
     ...
-  書名_第一章.wav          # 完整拼接檔
+  full.wav                    # 完整拼接檔
 ```
