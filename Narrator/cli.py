@@ -1,6 +1,6 @@
 """
 AI Narrator - CLI entry point.
-Provides subcommands: generate, seed, test, init.
+Provides subcommands: init, generate, migrate, mark-paragraphs, seed, test.
 """
 
 import argparse
@@ -94,17 +94,67 @@ def cmd_generate(args):
         config.setdefault("output", {})["format"] = args.format
     output_format = config.get("output", {}).get("format", "both")
 
-    from narrator import synthesize
+    from narrator import LegacySegmentsError, synthesize
 
-    synthesize(
-        input_path=input_path,
-        voices_path=voices_path,
-        output_dir=output_dir,
-        model_path=model_path,
-        config=config,
-        force=args.force,
-        output_format=output_format,
-    )
+    try:
+        synthesize(
+            input_path=input_path,
+            voices_path=voices_path,
+            output_dir=output_dir,
+            model_path=model_path,
+            config=config,
+            force=args.force,
+            output_format=output_format,
+            seed=args.seed,
+        )
+    except LegacySegmentsError as e:
+        print(f"Error: {e}")
+        sys.exit(1)
+
+
+def cmd_migrate(args):
+    """Handle the 'migrate' subcommand: adopt pre-manifest segments."""
+    config = load_config(args.config)
+    project_dir = resolve_project_dir(args.project)
+    chapter_stem = Path(args.chapter).stem
+
+    from migrate import format_report, migrate_legacy
+
+    try:
+        report = migrate_legacy(
+            input_path=str(project_dir / "input" / args.chapter),
+            voices_path=str(project_dir / "voices" / "voices.json"),
+            output_dir=str(project_dir / "output" / chapter_stem),
+            config=config,
+            model_path=resolve_model_path(config),
+            apply=args.apply,
+            ignore_mtime=args.ignore_mtime,
+        )
+    except ValueError as e:
+        print(f"Error: {e}")
+        sys.exit(1)
+    print(format_report(report))
+
+
+def cmd_mark_paragraphs(args):
+    """Handle 'mark-paragraphs': set paragraph_end by aligning to raw text."""
+    import json
+
+    project_dir = resolve_project_dir(args.project)
+    input_path = project_dir / "input" / args.chapter
+    if args.raw:
+        raw_path = project_dir / "raw" / args.raw
+    else:
+        chapter = json.loads(input_path.read_text(encoding="utf-8")).get("chapter", "")
+        raw_path = project_dir / "raw" / f"{chapter}.md"
+    if not raw_path.is_file():
+        print(f"Error: raw file not found: {raw_path} (use --raw <file.md>)")
+        sys.exit(1)
+
+    from paragraphs import format_report, mark_paragraphs
+
+    print(f"Raw: {raw_path.name}")
+    print(format_report(mark_paragraphs(str(input_path), str(raw_path), apply=args.apply)))
 
 
 def cmd_seed(args):
@@ -139,7 +189,7 @@ def cmd_test(args):
     config = load_config(args.config)
     model_path = resolve_model_path(config)
 
-    from narrator import load_model
+    from narrator import load_model, model_sample_rate
 
     model = load_model(model_path)
 
@@ -164,7 +214,7 @@ def cmd_test(args):
     wav = model.generate(**kwargs)
     elapsed = time.time() - t0
 
-    sample_rate = config["output"]["sample_rate"]
+    sample_rate = model_sample_rate(model, config)
     duration = len(wav) / sample_rate
 
     output_path = args.output or "test.wav"
@@ -199,7 +249,30 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output format (default: from config.yaml)",
     )
     p_gen.add_argument("--force", action="store_true", help="Force regenerate all segments")
+    p_gen.add_argument(
+        "--seed", type=int, default=None,
+        help="Use this seed for every segment (default: per-segment seed derived from content)",
+    )
     p_gen.set_defaults(func=cmd_generate)
+
+    # -- migrate --
+    p_mig = sub.add_parser("migrate", help="Adopt segments generated before manifest.json existed")
+    p_mig.add_argument("-p", "--project", required=True, help="Project name under projects/")
+    p_mig.add_argument("-c", "--chapter", required=True, help="Chapter JSON filename (e.g. ch01.json)")
+    p_mig.add_argument("--apply", action="store_true", help="Write manifest.json (default: dry run)")
+    p_mig.add_argument(
+        "--ignore-mtime", action="store_true",
+        help="Adopt files even if they are older than the input JSON",
+    )
+    p_mig.set_defaults(func=cmd_migrate)
+
+    # -- mark-paragraphs --
+    p_par = sub.add_parser("mark-paragraphs", help="Set paragraph_end by aligning input JSON to raw text")
+    p_par.add_argument("-p", "--project", required=True, help="Project name under projects/")
+    p_par.add_argument("-c", "--chapter", required=True, help="Chapter JSON filename (e.g. ch01.json)")
+    p_par.add_argument("--raw", default=None, help="Raw .md filename under raw/ (default: <chapter field>.md)")
+    p_par.add_argument("--apply", action="store_true", help="Write paragraph_end into the input JSON (default: dry run)")
+    p_par.set_defaults(func=cmd_mark_paragraphs)
 
     # -- seed --
     p_seed = sub.add_parser("seed", help="Generate or select seed audios for characters")

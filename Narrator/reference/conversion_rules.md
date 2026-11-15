@@ -33,6 +33,8 @@
 | `role`  | Yes      | 角色識別名，旁白固定為 `"narrator"`     |
 | `text`  | Yes      | 台詞或旁白文字                        |
 | `style` | No       | 語氣/語速描述，見下方格式說明           |
+| `paragraph_end` | No | `true`／`false`，這段是否為原文段落的最後一段，見下方「停頓」 |
+| `pause_after` | No | 非負整數（毫秒），覆寫這段之後的停頓，僅用於刻意的戲劇性停頓 |
 
 ### `style` Field Format
 
@@ -58,6 +60,26 @@
 | 角色自言自語 | `"音量略低，語氣喃喃自語"` |
 | 普通對白 | （省略 style） |
 
+> 注意：`config.yaml` 的 `clone_mode: ultimate`（目前設定）下，有 seed 音檔的角色**不使用** `style`（Phase 0 實驗顯示 Cloning 下情緒前綴幾乎無效）。是否繼續逐段標註 `style`，待 P4 量化實驗後決定；在那之前照常標註。
+
+### 停頓（`paragraph_end`、`pause_after`）
+
+段與段之間的停頓由下列規則依序決定（毫秒數在 `config.yaml` 的 `silence`）：
+
+1. 有 `pause_after` → 用它的值。
+2. 有 `paragraph_end` → `true` 時：下一段是旁白用 `paragraph_end`（800）；下一段是對白用 `role_switch`（500），但旁白接對白維持 `narration_switch`（600）。`false` 跳到第 4 條。
+   （小說裡每句對白自成一段；若每次換人說話都停 800ms，對話節奏會拖慢。）
+3. 沒有 `paragraph_end` → 啟發式：**角色改變**、且這段以 `。` `.` `」` 結尾、下一段是旁白，視為段落結尾。同角色連續（包括旁白接旁白）不會被判為段落結尾。
+4. 角色規則：同角色 `same_role`（300）、旁白↔對白 `narration_switch`（600）、對白↔對白 `role_switch`（500）。
+
+**標註規則**：
+
+- 原文（raw .md）中一個段落被拆成多個 segment 時，只在**最後一個** segment 加 `"paragraph_end": true`；段落內其他 segment 不加。
+- 一旦開始標 `paragraph_end`，建議整章都標，並在「對白後緊接同段旁白」（如 `「……」他嘆了口氣。`）的對白 segment 加 `"paragraph_end": false`，避免第 3 條啟發式誤判。
+- `pause_after` 只用在原文明確需要長停頓的地方（場景轉換、`……` 後的沉默）；一般情況不寫。
+- 停頓欄位不影響音檔快取：修改後只會重新拼接，不會重生段落。
+- `paragraph_end` 不必手動標：轉換完成後執行 `python cli.py mark-paragraphs -p 作品名 -c chXX.json`，對照原文自動標記，並依報告修正「跨原文段落」的 segment（說明見 `cli_usage.md`）。
+
 ---
 
 ## Branch A: Third-Person Narration (第三人稱敘事)
@@ -78,7 +100,8 @@
 4. **style 描述**：根據上下文語境判斷說話方式（見上方格式說明）
    - 無明顯特殊語氣時省略 `style` field
 5. **分段原則**：
-   - 同一角色的連續旁白可合併為一段（避免過短的碎片段落）
+   - **原文段落是作者的節奏設計，一律保留**：不同原文段落的文字不可合併成同一個 segment，即使很短（如「門鎖著。窗也鎖著。」分成兩行的排比句）
+   - 只有**同一原文段落內**的連續旁白可以合併為一段（避免過短的碎片段落）
    - 對白原則上一句一段
    - 旁白在角色切換處自然斷句
    - 一段台詞不得超過 60 字，且每一段皆應為完整的句子
@@ -95,11 +118,14 @@
 ```json
 [
   { "role": "narrator", "text": "李明走到窗前，看著外面的雨。" },
-  { "role": "李明", "style": "語速略慢，語氣低沉感慨", "text": "今天又下雨了。" },
-  { "role": "narrator", "text": "他嘆了口氣。王芳從廚房走出來，手裡端著兩杯茶。" },
-  { "role": "王芳", "style": "語氣溫柔輕鬆", "text": "別想太多了，喝杯茶吧。" }
+  { "role": "李明", "style": "語速略慢，語氣低沉感慨", "text": "今天又下雨了。", "paragraph_end": false },
+  { "role": "narrator", "text": "他嘆了口氣。", "paragraph_end": true },
+  { "role": "narrator", "text": "王芳從廚房走出來，手裡端著兩杯茶。" },
+  { "role": "王芳", "style": "語氣溫柔輕鬆", "text": "別想太多了，喝杯茶吧。", "paragraph_end": true }
 ]
 ```
+
+（原文兩個段落分別以「他嘆了口氣。」和王芳的台詞結尾，所以這兩段標 `true`；「他嘆了口氣。」與下一段旁白分開，是為了讓段落停頓落在正確位置。）
 
 ---
 

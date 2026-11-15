@@ -19,7 +19,7 @@ logging.basicConfig(
 )
 log = logging.getLogger(__name__)
 
-SAMPLE_RATE = 48000
+SAMPLE_RATE = 48000  # fallback; the model's own rate is preferred
 NUM_CANDIDATES = 3
 
 # Audition texts designed to showcase each character's vocal traits.
@@ -126,6 +126,9 @@ def generate_candidates(
 
         for i in range(num_candidates):
             log.info("  Generating candidate %d/%d ...", i + 1, num_candidates)
+            sample_rate = getattr(getattr(model, "tts_model", None), "sample_rate", None)
+            if not isinstance(sample_rate, int):
+                sample_rate = SAMPLE_RATE
             t0 = time.time()
             wav = model.generate(
                 text=prompt,
@@ -133,10 +136,10 @@ def generate_candidates(
                 inference_timesteps=10,
             )
             elapsed = time.time() - t0
-            duration = len(wav) / SAMPLE_RATE
+            duration = len(wav) / sample_rate
 
             out_path = output_dir / f"{role}_candidate_{i}.wav"
-            sf.write(str(out_path), wav, SAMPLE_RATE)
+            sf.write(str(out_path), wav, sample_rate)
             log.info(
                 "  Saved: %s (%.1fs audio, %.1fs gen, RTF=%.2f)",
                 out_path.name,

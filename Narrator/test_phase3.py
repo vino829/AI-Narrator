@@ -170,6 +170,30 @@ class TestCLIParsing:
         assert args.format == "segments"
         assert args.force is True
 
+    def test_generate_seed_arg(self):
+        from cli import build_parser
+
+        args = build_parser().parse_args(["generate", "-p", "x", "-c", "ch01.json", "--seed", "42"])
+        assert args.seed == 42
+        args = build_parser().parse_args(["generate", "-p", "x", "-c", "ch01.json"])
+        assert args.seed is None
+
+    def test_migrate_args(self):
+        from cli import build_parser
+
+        args = build_parser().parse_args(["migrate", "-p", "x", "-c", "ch01.json"])
+        assert args.command == "migrate" and args.apply is False and args.ignore_mtime is False
+        args = build_parser().parse_args(["migrate", "-p", "x", "-c", "ch01.json", "--apply", "--ignore-mtime"])
+        assert args.apply is True and args.ignore_mtime is True
+
+    def test_mark_paragraphs_args(self):
+        from cli import build_parser
+
+        args = build_parser().parse_args(["mark-paragraphs", "-p", "x", "-c", "ch01.json"])
+        assert args.command == "mark-paragraphs" and args.raw is None and args.apply is False
+        args = build_parser().parse_args(["mark-paragraphs", "-p", "x", "-c", "ch01.json", "--raw", "a.md", "--apply"])
+        assert args.raw == "a.md" and args.apply is True
+
     def test_seed_args(self):
         from cli import build_parser
 
@@ -228,11 +252,19 @@ class TestBuildText:
         assert build_text(seg, voice) == "(語速快，語氣暴躁)你好"
 
     def test_cloning_mode_no_style(self):
+        """Controllable cloning without style falls back to a neutral style tag."""
         from narrator import build_text
 
         seg = {"text": "你好"}
         voice = {"description": "年輕女性", "seed_audio": "ref.wav"}
-        assert build_text(seg, voice) == "你好"
+        assert build_text(seg, voice) == "(語氣平穩自然)你好"
+
+    def test_ultimate_mode_drops_style(self):
+        from narrator import build_text
+
+        seg = {"text": "你好", "style": "語速快"}
+        voice = {"description": "年輕女性", "seed_audio": "ref.wav"}
+        assert build_text(seg, voice, clone_mode="ultimate") == "你好"
 
     def test_voice_design_with_style(self):
         from narrator import build_text
@@ -305,6 +337,54 @@ class TestSilenceDuration:
         nxt = {"role": "narrator", "text": "下一段"}
         assert get_silence_duration(seg, nxt, self.config) == 800
 
+    def test_narrator_continuation_uses_same_role(self):
+        """Issue 2: narrator -> narrator inside a paragraph is not a paragraph end."""
+        from narrator import get_silence_duration
+
+        seg = {"role": "narrator", "text": "第一句。"}
+        nxt = {"role": "narrator", "text": "第二句。"}
+        assert get_silence_duration(seg, nxt, self.config) == 300
+
+    def test_paragraph_end_flag_true(self):
+        from narrator import get_silence_duration
+
+        seg = {"role": "narrator", "text": "段落最後一句。", "paragraph_end": True}
+        nxt = {"role": "narrator", "text": "下一段"}
+        assert get_silence_duration(seg, nxt, self.config) == 800
+
+    def test_paragraph_end_before_dialogue_uses_role_switch(self):
+        """Dialogue turns are separate paragraphs; they get role_switch, not 800ms."""
+        from narrator import get_silence_duration
+
+        nxt = {"role": "角色B", "text": "回答。"}
+        for curr_role in ("角色A", "角色B"):
+            seg = {"role": curr_role, "text": "說完了。", "paragraph_end": True}
+            assert get_silence_duration(seg, nxt, self.config) == 500
+        # Narration -> dialogue keeps narration_switch (never shorter than in-paragraph)
+        seg = {"role": "narrator", "text": "他轉過頭。", "paragraph_end": True}
+        assert get_silence_duration(seg, nxt, self.config) == 600
+
+    def test_paragraph_end_flag_false_overrides_heuristic(self):
+        """Explicit false disables the dialogue->narrator punctuation heuristic."""
+        from narrator import get_silence_duration
+
+        seg = {"role": "角色A", "text": "說完了。", "paragraph_end": False}
+        nxt = {"role": "narrator", "text": "他嘆了口氣。"}
+        assert get_silence_duration(seg, nxt, self.config) == 600
+
+    def test_pause_after_overrides_everything(self):
+        from narrator import get_silence_duration
+
+        seg = {"role": "narrator", "text": "句子。", "paragraph_end": True, "pause_after": 1500}
+        nxt = {"role": "narrator", "text": "下一句"}
+        assert get_silence_duration(seg, nxt, self.config) == 1500
+
+    def test_pause_after_ignored_at_chapter_end(self):
+        from narrator import get_silence_duration
+
+        seg = {"role": "narrator", "text": "完。", "pause_after": 1500}
+        assert get_silence_duration(seg, None, self.config) == 0
+
     def test_custom_config_values(self):
         from narrator import get_silence_duration
 
@@ -351,34 +431,27 @@ class TestSegFilename:
 # ---------------------------------------------------------------------------
 
 class TestResume:
-    def test_find_existing_segments(self, tmp_path):
-        from narrator import _find_existing_segments
+    """Filename-based resume was replaced by content keys (see test_resume.py)."""
 
-        seg_dir = tmp_path / "segments"
-        seg_dir.mkdir()
+    @patch("narrator.load_model")
+    def test_legacy_segments_without_manifest_refused(self, mock_load_model, fake_model, tmp_workspace):
+        """Pre-manifest audio is never silently overwritten; user must migrate or --force."""
+        mock_load_model.return_value = fake_model
+        from narrator import synthesize, DEFAULT_CONFIG, LegacySegmentsError
 
-        segments = [
-            {"role": "narrator", "text": "a"},
-            {"role": "角色A", "text": "b"},
-            {"role": "narrator", "text": "c"},
-        ]
+        seg_dir = tmp_workspace / "output" / "segments"
+        seg_dir.mkdir(parents=True)
+        sf.write(str(seg_dir / "001_narrator.wav"), _make_fake_wav(0.5), SAMPLE_RATE)
 
-        # Only create file for segment 0
-        sf.write(str(seg_dir / "001_narrator.wav"), _make_fake_wav(0.3), SAMPLE_RATE)
-
-        existing = _find_existing_segments(seg_dir, 3, segments)
-        assert 0 in existing
-        assert 1 not in existing
-        assert 2 not in existing
-
-    def test_find_no_existing(self, tmp_path):
-        from narrator import _find_existing_segments
-
-        seg_dir = tmp_path / "segments"
-        seg_dir.mkdir()
-        segments = [{"role": "narrator", "text": "a"}]
-        existing = _find_existing_segments(seg_dir, 1, segments)
-        assert existing == {}
+        with pytest.raises(LegacySegmentsError, match="migrate"):
+            synthesize(
+                input_path=str(tmp_workspace / "input" / "test_input.json"),
+                voices_path=str(tmp_workspace / "voices" / "voices.json"),
+                output_dir=str(tmp_workspace / "output"),
+                model_path="dummy",
+                config=DEFAULT_CONFIG,
+            )
+        assert fake_model.generate.call_count == 0
 
 
 # ---------------------------------------------------------------------------
@@ -425,31 +498,24 @@ class TestSynthesizePipeline:
 
     @patch("narrator.load_model")
     def test_resume_skips_existing(self, mock_load_model, fake_model, tmp_workspace):
-        """Segments that already exist on disk are skipped."""
+        """A second run with unchanged input reuses every cached segment."""
         mock_load_model.return_value = fake_model
         from narrator import synthesize, DEFAULT_CONFIG
 
-        input_path = str(tmp_workspace / "input" / "test_input.json")
-        voices_path = str(tmp_workspace / "voices" / "voices.json")
-        output_dir = str(tmp_workspace / "output")
-        seg_dir = tmp_workspace / "output" / "segments"
-        seg_dir.mkdir(parents=True, exist_ok=True)
-
-        # Pre-create segment 0 and 1
-        sf.write(str(seg_dir / "001_narrator.wav"), _make_fake_wav(0.5), SAMPLE_RATE)
-        sf.write(str(seg_dir / "002_角色A.wav"), _make_fake_wav(0.5), SAMPLE_RATE)
-
-        synthesize(
-            input_path=input_path,
-            voices_path=voices_path,
-            output_dir=output_dir,
+        kwargs = dict(
+            input_path=str(tmp_workspace / "input" / "test_input.json"),
+            voices_path=str(tmp_workspace / "voices" / "voices.json"),
+            output_dir=str(tmp_workspace / "output"),
             model_path="dummy",
             config=DEFAULT_CONFIG,
-            force=False,
         )
+        synthesize(**kwargs)
+        assert fake_model.generate.call_count == 4
 
-        # Only 2 new segments generated (seg 2 and 4, since seg 3 is empty)
-        assert fake_model.generate.call_count == 2
+        fake_model.generate.reset_mock()
+        synthesize(**kwargs)
+        assert fake_model.generate.call_count == 0
+        assert len(list((tmp_workspace / "output" / "segments").glob("*.wav"))) == 4
 
     @patch("narrator.load_model")
     def test_force_regenerates_all(self, mock_load_model, fake_model, tmp_workspace):
@@ -555,8 +621,8 @@ class TestSynthesizePipeline:
         assert not (seg_dir / "004_角色A.wav").exists()
 
     @patch("narrator.load_model")
-    def test_generation_failure_inserts_silence(self, mock_load_model, tmp_workspace):
-        """When model.generate() throws, a silence placeholder is inserted."""
+    def test_generation_failure_skips_segment(self, mock_load_model, tmp_workspace):
+        """When model.generate() throws, no file is written but the run completes."""
         model = MagicMock()
         call_count = 0
 
@@ -585,8 +651,8 @@ class TestSynthesizePipeline:
         )
 
         seg_dir = tmp_workspace / "output" / "segments"
-        # Failed segment still has a file (silence placeholder)
-        assert (seg_dir / "002_角色A.wav").exists()
+        # Failed segment has no file (it would otherwise be cached as "done")
+        assert not (seg_dir / "002_角色A.wav").exists()
         # Full output still created
         assert (tmp_workspace / "output" / "測試書_第一章.wav").exists()
 
@@ -619,6 +685,29 @@ class TestInputValidation:
         bad.write_text(json.dumps({"segments": [{"role": "x"}]}), encoding="utf-8")
         with pytest.raises(ValueError, match="missing 'text'"):
             load_input(str(bad))
+
+    @pytest.mark.parametrize("field,value", [
+        ("paragraph_end", "yes"),
+        ("pause_after", -1),
+        ("pause_after", 1.5),
+        ("pause_after", True),
+    ])
+    def test_invalid_pause_fields(self, tmp_path, field, value):
+        from narrator import load_input
+
+        bad = tmp_path / "bad.json"
+        seg = {"role": "narrator", "text": "hi", field: value}
+        bad.write_text(json.dumps({"segments": [seg]}), encoding="utf-8")
+        with pytest.raises(ValueError, match=field):
+            load_input(str(bad))
+
+    def test_valid_pause_fields(self, tmp_path):
+        from narrator import load_input
+
+        good = tmp_path / "good.json"
+        seg = {"role": "narrator", "text": "hi", "paragraph_end": True, "pause_after": 0}
+        good.write_text(json.dumps({"segments": [seg]}), encoding="utf-8")
+        assert load_input(str(good))["segments"][0]["pause_after"] == 0
 
     def test_valid_input(self, tmp_path):
         from narrator import load_input
