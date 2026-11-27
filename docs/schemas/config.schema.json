@@ -1,0 +1,179 @@
+{
+  "$defs": {
+    "GenerationSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "cfg_value": {
+          "default": 2.0,
+          "title": "Cfg Value",
+          "type": "number"
+        },
+        "inference_timesteps": {
+          "default": 10,
+          "minimum": 1,
+          "title": "Inference Timesteps",
+          "type": "integer"
+        },
+        "clone_mode": {
+          "default": "ultimate",
+          "enum": [
+            "controllable",
+            "ultimate"
+          ],
+          "title": "Clone Mode",
+          "type": "string"
+        }
+      },
+      "title": "GenerationSettings",
+      "type": "object"
+    },
+    "ModelSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "default": "models/VoxCPM2",
+          "format": "path",
+          "title": "Path",
+          "type": "string"
+        },
+        "load_denoiser": {
+          "default": false,
+          "title": "Load Denoiser",
+          "type": "boolean"
+        }
+      },
+      "title": "ModelSettings",
+      "type": "object"
+    },
+    "OutputSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "default": "both",
+          "enum": [
+            "wav",
+            "segments",
+            "both"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "sample_rate": {
+          "default": 48000,
+          "exclusiveMinimum": 0,
+          "title": "Sample Rate",
+          "type": "integer"
+        }
+      },
+      "title": "OutputSettings",
+      "type": "object"
+    },
+    "SeedSettings": {
+      "additionalProperties": false,
+      "description": "Seed-audio candidate generation (`narrator seed`).\n\nA role's own `audition_text` in voices.json takes precedence.",
+      "properties": {
+        "candidates": {
+          "default": 3,
+          "minimum": 1,
+          "title": "Candidates",
+          "type": "integer"
+        },
+        "narrator_audition_text": {
+          "default": "夜幕低垂，城市的喧囂逐漸褪去。街角的路燈投下昏黃的光暈，照亮了被雨水打濕的石板路。遠處傳來幾聲犬吠，隨後一切又歸於沉寂。在這樣的夜裡，總有些不為人知的故事，悄悄地在某個角落上演著。",
+          "title": "Narrator Audition Text",
+          "type": "string"
+        },
+        "dialogue_audition_text": {
+          "default": "這是一段語音測試。今天天氣真不錯，你覺得呢？我想說的是，無論發生什麼事，我們都要堅持下去！畢竟，生活總是充滿了各種各樣的可能性。",
+          "title": "Dialogue Audition Text",
+          "type": "string"
+        }
+      },
+      "title": "SeedSettings",
+      "type": "object"
+    },
+    "SilenceSettings": {
+      "additionalProperties": false,
+      "description": "Pauses between segments, in milliseconds.",
+      "properties": {
+        "same_role": {
+          "default": 300,
+          "minimum": 0,
+          "title": "Same Role",
+          "type": "integer"
+        },
+        "role_switch": {
+          "default": 500,
+          "minimum": 0,
+          "title": "Role Switch",
+          "type": "integer"
+        },
+        "narration_switch": {
+          "default": 600,
+          "minimum": 0,
+          "title": "Narration Switch",
+          "type": "integer"
+        },
+        "paragraph_end": {
+          "default": 800,
+          "minimum": 0,
+          "title": "Paragraph End",
+          "type": "integer"
+        }
+      },
+      "title": "SilenceSettings",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "workspace": {
+      "default": "workspace",
+      "description": "Directory holding the projects",
+      "format": "path",
+      "title": "Workspace",
+      "type": "string"
+    },
+    "model": {
+      "$ref": "#/$defs/ModelSettings",
+      "default": {
+        "path": "models\\VoxCPM2",
+        "load_denoiser": false
+      }
+    },
+    "generation": {
+      "$ref": "#/$defs/GenerationSettings",
+      "default": {
+        "cfg_value": 2.0,
+        "inference_timesteps": 10,
+        "clone_mode": "ultimate"
+      }
+    },
+    "silence": {
+      "$ref": "#/$defs/SilenceSettings",
+      "default": {
+        "same_role": 300,
+        "role_switch": 500,
+        "narration_switch": 600,
+        "paragraph_end": 800
+      }
+    },
+    "output": {
+      "$ref": "#/$defs/OutputSettings",
+      "default": {
+        "format": "both",
+        "sample_rate": 48000
+      }
+    },
+    "seed": {
+      "$ref": "#/$defs/SeedSettings",
+      "default": {
+        "candidates": 3,
+        "narrator_audition_text": "夜幕低垂，城市的喧囂逐漸褪去。街角的路燈投下昏黃的光暈，照亮了被雨水打濕的石板路。遠處傳來幾聲犬吠，隨後一切又歸於沉寂。在這樣的夜裡，總有些不為人知的故事，悄悄地在某個角落上演著。",
+        "dialogue_audition_text": "這是一段語音測試。今天天氣真不錯，你覺得呢？我想說的是，無論發生什麼事，我們都要堅持下去！畢竟，生活總是充滿了各種各樣的可能性。"
+      }
+    }
+  },
+  "title": "Config",
+  "type": "object"
+}

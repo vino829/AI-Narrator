@@ -14,79 +14,82 @@
 
 ## Requirements
 
-- Python 3.12.9
-- NVIDIA GPU with ≥8GB VRAM (tested on RTX 5060 Laptop)
+- [uv](https://docs.astral.sh/uv/)（會依 `.python-version` 自動安裝 Python 3.12）
+- NVIDIA GPU with ≥8GB VRAM (tested on RTX 5060 Laptop, Windows 11)
 - ~5GB disk space for model weights
 
 ## Installation
 
 ```bash
-# Clone with submodule
-git clone --recursive https://github.com/vino829/AI-Narrator.git
+git clone https://github.com/vino829/AI-Narrator.git
 cd AI-Narrator
 
-# One-click setup (installs venv + VoxCPM + dependencies)
-bash scripts/setup.sh          # Linux / macOS / Git Bash
-# .\scripts\setup.ps1          # PowerShell (Windows)
+# One-step setup: dependencies (voxcpm 2.0.3 + CUDA 12.8 torch) and model weights (~5GB)
+.\scripts\setup.ps1          # Windows PowerShell
+# bash scripts/setup.sh       # Linux / Git Bash
 
-# Download model weights (~5GB)
-source .venv/bin/activate      # or .venv\Scripts\activate on Windows
-python -c "
-from huggingface_hub import snapshot_download
-snapshot_download('openbmb/VoxCPM2', local_dir='./models/VoxCPM2')
-"
+uv run narrator --help
 ```
 
 <details>
 <summary>Manual installation</summary>
 
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate  # Linux/Mac
-# .venv\Scripts\activate   # Windows
-pip install -e ./VoxCPM
-pip install -r requirements.txt
+uv sync --extra tts           # full install (GPU)
+uv sync                       # tests only: no voxcpm / torch
+uv run python -c "from huggingface_hub import snapshot_download; snapshot_download('openbmb/VoxCPM2', local_dir='models/VoxCPM2')"
 ```
 </details>
 
 ## Usage
 
-> 開發中，以下為目標用法。
-
 ```bash
-# Generate audiobook from annotated JSON
-python Narrator/cli.py generate --input novel.json --voices voices.json
-
-# Generate seed audio candidates for characters
-python Narrator/cli.py seed --voices voices.json
-
-# Quick single-sentence test
-python Narrator/cli.py test --text "測試文本" --voice-desc "(年輕女性)"
+uv run narrator init 作品名                          # create <workspace>/作品名/ from the template
+uv run narrator seed -p 作品名                       # Voice Design seed candidates per role
+uv run narrator seed -p 作品名 --select              # pick one per role
+uv run narrator generate -p 作品名 -c ch01.json --dry-run   # what would be (re)generated
+uv run narrator generate -p 作品名 --all             # every chapter, model loaded once
+uv run narrator test -t "測試文本" -d "年輕女性"       # single-sentence test
 ```
+
+Projects live in `workspace/` (git-ignored, configurable in `config.yaml`). A public sample project is in `examples/demo/`; try it with `uv run narrator --workspace examples generate -p demo -c ch01.json --dry-run`. Full CLI reference: [docs/reference/cli_usage.md](docs/reference/cli_usage.md).
 
 ## Input Format
 
-小說輸入為 JSON 格式：
+小說輸入為 JSON 格式（schema：[docs/schemas/chapter.schema.json](docs/schemas/chapter.schema.json)）：
 
 ```json
 {
   "title": "書名",
   "chapter": "第一章",
   "segments": [
-    { "role": "narrator", "text": "他看著窗外的雨。" },
-    { "role": "李明", "emotion": "melancholic", "text": "也許我不該來。" }
+    { "role": "narrator", "text": "他看著窗外的雨。", "paragraph_end": true },
+    { "role": "李明", "style": "語速略慢，語氣低沉感慨", "text": "也許我不該來。" }
   ]
 }
 ```
 
+## Development
+
+```bash
+uv run pytest                 # all tests mock the model; no GPU needed
+uv run ruff check . && uv run ruff format --check .
+uv run pyright
+```
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the same checks on CPU.
+
 ## Project Structure
 
 ```
-AI Narrator/
-  VoxCPM/           # Upstream TTS engine (submodule)
-  Narrator/         # Project source code
-  scripts/          # Setup and utility scripts
-  models/           # Model weights (not in git)
+src/ai_narrator/   # package: cli, config, schemas, pipeline, model, manifest, ...
+tests/             # pytest, split by module
+docs/              # reference docs, experiment notes, JSON Schemas
+examples/demo/     # public sample project
+experiments/       # experiment scripts
+scripts/           # setup scripts
+workspace/         # your projects (not in git)
+models/            # model weights (not in git)
 ```
 
 ## License

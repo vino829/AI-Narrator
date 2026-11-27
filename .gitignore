@@ -12,16 +12,19 @@ build/
 models/
 
 # Generated output
+test.wav
 test_*.wav
 consistency_test_*.wav
 test_results/
 
-# Project data (per-project works are private; only the template is tracked)
-Narrator/projects/*
-!Narrator/projects/.template/
+# Workspace: user projects (private works). Public samples live in examples/.
+workspace/
+
+# Upstream VoxCPM checkout (optional local reference; installed from PyPI)
+VoxCPM/
 
 # Experiment results
-Narrator/experiments/*_results/
+experiments/*_results/
 
 # IDE
 .vscode/

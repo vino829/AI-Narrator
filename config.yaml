@@ -1,0 +1,24 @@
+# AI Narrator settings. Every key is optional; defaults and validation live in
+# src/ai_narrator/config.py (JSON Schema: docs/schemas/config.schema.json).
+# Relative paths are resolved against this file's directory.
+
+workspace: ./workspace    # projects (private data, not tracked by git)
+
+model:
+  path: ./models/VoxCPM2
+  load_denoiser: false
+
+generation:
+  cfg_value: 2.0
+  inference_timesteps: 10
+  clone_mode: ultimate    # controllable / ultimate
+
+silence:
+  same_role: 300          # ms
+  role_switch: 500
+  narration_switch: 600
+  paragraph_end: 800
+
+output:
+  format: both            # wav / segments / both
+  sample_rate: 48000

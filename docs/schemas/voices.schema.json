@@ -1,0 +1,77 @@
+{
+  "$defs": {
+    "VoiceProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": "",
+          "description": "Voice Design description, used when there is no seed audio",
+          "title": "Description",
+          "type": "string"
+        },
+        "seed_audio": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Seed wav, relative to the project directory",
+          "title": "Seed Audio"
+        },
+        "prompt_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Transcript of seed_audio (ultimate cloning)",
+          "title": "Prompt Text"
+        },
+        "cfg_value": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per-role override of generation.cfg_value",
+          "title": "Cfg Value"
+        },
+        "audition_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Text for seed candidates (`narrator seed`)",
+          "title": "Audition Text"
+        }
+      },
+      "title": "VoiceProfile",
+      "type": "object"
+    }
+  },
+  "additionalProperties": {
+    "$ref": "#/$defs/VoiceProfile"
+  },
+  "title": "Voices",
+  "type": "object"
+}

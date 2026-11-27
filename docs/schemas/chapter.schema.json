@@ -1,0 +1,105 @@
+{
+  "$defs": {
+    "Segment": {
+      "additionalProperties": false,
+      "description": "One line of narration or dialogue (see docs/reference/conversion_rules.md).",
+      "properties": {
+        "role": {
+          "description": "Role id; must match a key in voices.json ('narrator' for narration)",
+          "title": "Role",
+          "type": "string"
+        },
+        "text": {
+          "description": "Text to speak; empty text is skipped",
+          "title": "Text",
+          "type": "string"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Delivery hint, used as a (...) prefix in controllable cloning",
+          "title": "Style"
+        },
+        "paragraph_end": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "True if this segment ends a paragraph of the source",
+          "title": "Paragraph End"
+        },
+        "pause_after": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Explicit pause after this segment (ms)",
+          "title": "Pause After"
+        }
+      },
+      "required": [
+        "role",
+        "text"
+      ],
+      "title": "Segment",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Title"
+    },
+    "chapter": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Chapter"
+    },
+    "segments": {
+      "items": {
+        "$ref": "#/$defs/Segment"
+      },
+      "title": "Segments",
+      "type": "array"
+    }
+  },
+  "required": [
+    "segments"
+  ],
+  "title": "Chapter",
+  "type": "object"
+}

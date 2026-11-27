@@ -1,0 +1,12 @@
+{
+  "title": "示範",
+  "chapter": "第一章",
+  "segments": [
+    {"role": "narrator", "text": "他看著窗外的雨，嘆了口氣。", "paragraph_end": true},
+    {"role": "李明", "style": "語速略慢，語氣低沉感慨", "text": "也許我不該來這裡。", "paragraph_end": true},
+    {"role": "王芳", "style": "語速快，語氣暴躁憤怒", "text": "你現在才知道嗎？", "paragraph_end": true},
+    {"role": "narrator", "text": "老陳放下茶杯，搖了搖頭。", "paragraph_end": false},
+    {"role": "老陳", "style": "語氣平緩", "text": "年輕人，急不來的。", "paragraph_end": true},
+    {"role": "narrator", "text": "房間陷入了沉默。", "paragraph_end": true}
+  ]
+}
