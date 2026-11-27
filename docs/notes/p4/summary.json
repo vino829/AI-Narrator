@@ -1,0 +1,276 @@
+{
+  "E1": {
+    "cloning (controllable): different sentences": {
+      "mean": 0.7941801347114422,
+      "ci_low": 0.7782588887656177,
+      "ci_high": 0.8090754820958331,
+      "n_pairs": 135
+    },
+    "cloning (controllable): same sentence": {
+      "mean": 0.8445172319809596,
+      "ci_low": 0.7822776268174251,
+      "ci_high": 0.8959239050249258,
+      "n_pairs": 30
+    },
+    "cloning (ultimate): different sentences": {
+      "mean": 0.8789167594026637,
+      "ci_low": 0.8749979446883556,
+      "ci_high": 0.8829759215756698,
+      "n_pairs": 135
+    },
+    "cloning (ultimate): same sentence": {
+      "mean": 0.9504574418067933,
+      "ci_low": 0.9466571911176046,
+      "ci_high": 0.9545208138227462,
+      "n_pairs": 30
+    },
+    "design: different descriptions": {
+      "mean": 0.2023956451045039,
+      "ci_low": 0.18958499303951004,
+      "ci_high": 0.21598906397935935,
+      "n_pairs": 300
+    },
+    "design: same description": {
+      "mean": 0.37749609130400197,
+      "ci_low": 0.3510063542784364,
+      "ci_high": 0.40221169819986374,
+      "n_pairs": 135
+    }
+  },
+  "E2": [
+    {
+      "emotion": "平靜",
+      "target": "neutral",
+      "shift": 0.3379589627661749,
+      "ci_low": 0.20075357797235627,
+      "ci_high": 0.48402278408274135,
+      "n": 45,
+      "top1_match": 0.4666666666666667
+    },
+    {
+      "emotion": "悲傷",
+      "target": "sad",
+      "shift": 0.0385167299793407,
+      "ci_low": 0.001242448893240102,
+      "ci_high": 0.09462993063326218,
+      "n": 45,
+      "top1_match": 0.022222222222222223
+    },
+    {
+      "emotion": "憤怒",
+      "target": "angry",
+      "shift": 0.08254532286647014,
+      "ci_low": -0.0532431062393411,
+      "ci_high": 0.215609379514763,
+      "n": 45,
+      "top1_match": 0.6222222222222222
+    },
+    {
+      "emotion": "開心",
+      "target": "happy",
+      "shift": 0.0938976083125186,
+      "ci_low": -0.03822807487356057,
+      "ci_high": 0.23534393684904278,
+      "n": 45,
+      "top1_match": 0.3777777777777778
+    },
+    {
+      "emotion": "驚訝",
+      "target": "surprised",
+      "shift": 0.051326568595053204,
+      "ci_low": -0.01341129486062621,
+      "ci_high": 0.12945616998920556,
+      "n": 45,
+      "top1_match": 0.06666666666666668
+    }
+  ],
+  "E2_baseline_top1": {
+    "emo_angry": 24,
+    "emo_happy": 14,
+    "emo_neutral": 6,
+    "emo_surprised": 1
+  },
+  "E2b": {
+    "none": {
+      "shift": NaN,
+      "sim_to_seed": 0.3133646051088969,
+      "sim_to_no_emotion": 0.18245224157969156
+    },
+    "平靜": {
+      "shift": -0.035493581380050376,
+      "sim_to_seed": 0.3048851514856021,
+      "sim_to_no_emotion": 0.26875370740890503
+    },
+    "悲傷": {
+      "shift": -0.026798899565652803,
+      "sim_to_seed": 0.2784668778379758,
+      "sim_to_no_emotion": 0.23975793520609537
+    },
+    "憤怒": {
+      "shift": 0.0699594835472591,
+      "sim_to_seed": 0.2712130546569824,
+      "sim_to_no_emotion": 0.264325608809789
+    },
+    "開心": {
+      "shift": -0.0003147876921416249,
+      "sim_to_seed": 0.31598426898320514,
+      "sim_to_no_emotion": 0.27486998836199444
+    },
+    "驚訝": {
+      "shift": -0.007614285913205651,
+      "sim_to_seed": 0.24793120721975961,
+      "sim_to_no_emotion": 0.26339202125867206
+    }
+  },
+  "E3": {
+    "cer": {
+      "controllable": 0.015791666666666666,
+      "ultimate": 0.013569999999999997,
+      "diff": -0.0022216666666666665,
+      "ci_low": -0.006665000000000001,
+      "ci_high": 0.0,
+      "n_pairs": 60,
+      "better": 1,
+      "worse": 0
+    },
+    "speaker_sim": {
+      "controllable": 0.8246533333333333,
+      "ultimate": 0.9076166666666666,
+      "diff": 0.08296333333333333,
+      "ci_low": 0.052976416666666686,
+      "ci_high": 0.11860891666666665,
+      "n_pairs": 60,
+      "better": 50,
+      "worse": 10
+    }
+  },
+  "E4a": {
+    "cer": {
+      "original": 0.05242,
+      "simplified": 0.00833,
+      "diff": -0.044090000000000004,
+      "ci_low": -0.058692416666666664,
+      "ci_high": -0.030175,
+      "n_pairs": 60,
+      "better": 24,
+      "worse": 0
+    },
+    "speaker_sim": {
+      "original": 0.8801749999999999,
+      "simplified": 0.8777683333333334,
+      "diff": -0.002406666666666657,
+      "ci_low": -0.008128999999999989,
+      "ci_high": 0.003356916666666673,
+      "n_pairs": 60,
+      "better": 30,
+      "worse": 30
+    },
+    "cer_zero_share": {
+      "original": 0.5,
+      "simplified": 0.9
+    }
+  },
+  "E4b": [
+    {
+      "target_len": 10.0,
+      "chars": 13,
+      "n": 10,
+      "audio_s": 2.944,
+      "cer": 0.0,
+      "cer_max": 0.0,
+      "speaker_sim": 0.92348,
+      "rtf": 1.0907,
+      "badcase_retries": 0
+    },
+    {
+      "target_len": 30.0,
+      "chars": 33,
+      "n": 10,
+      "audio_s": 6.928,
+      "cer": 0.0,
+      "cer_max": 0.0,
+      "speaker_sim": 0.9495699999999999,
+      "rtf": 1.0878,
+      "badcase_retries": 0
+    },
+    {
+      "target_len": 60.0,
+      "chars": 60,
+      "n": 10,
+      "audio_s": 12.288,
+      "cer": 0.043320000000000004,
+      "cer_max": 0.05,
+      "speaker_sim": 0.9417199999999999,
+      "rtf": 1.1004,
+      "badcase_retries": 0
+    },
+    {
+      "target_len": 120.0,
+      "chars": 130,
+      "n": 10,
+      "audio_s": 25.264000000000003,
+      "cer": 0.03465,
+      "cer_max": 0.0462,
+      "speaker_sim": 0.93725,
+      "rtf": 1.1583,
+      "badcase_retries": 0
+    },
+    {
+      "target_len": 200.0,
+      "chars": 212,
+      "n": 10,
+      "audio_s": 41.744,
+      "cer": 0.03301,
+      "cer_max": 0.0472,
+      "speaker_sim": 0.9262,
+      "rtf": 1.2342,
+      "badcase_retries": 0
+    }
+  ],
+  "E5": {
+    "load_time_s": 31.8,
+    "device": "NVIDIA GeForce RTX 5060 Laptop GPU",
+    "warmup_rtf": [
+      2.836,
+      1.227,
+      1.199,
+      1.341,
+      1.148
+    ],
+    "modes": {
+      "plain": {
+        "rtf_median": 1.209,
+        "vram_peak_gb": 5.92
+      },
+      "design": {
+        "rtf_median": 1.056,
+        "vram_peak_gb": 5.92
+      },
+      "controllable": {
+        "rtf_median": 1.126,
+        "vram_peak_gb": 6.11
+      },
+      "ultimate": {
+        "rtf_median": 1.136,
+        "vram_peak_gb": 6.11
+      }
+    },
+    "prompt_cache_s_median": {
+      "controllable": 0.0922,
+      "ultimate": 0.173
+    }
+  },
+  "E5b": {
+    "default_threads": 24,
+    "rtf_median": {
+      "24": 1.057,
+      "4": 1.0470000000000002,
+      "1": 1.048
+    }
+  },
+  "all_clips": {
+    "n": 644,
+    "badcase_retries": 0,
+    "rtf_median": 1.066
+  }
+}

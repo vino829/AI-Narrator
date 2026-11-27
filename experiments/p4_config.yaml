@@ -1,0 +1,97 @@
+# P4: quantitative redo of the Phase 0 listening experiments.
+# Everything here is public: the voices are created by Voice Design from these
+# descriptions with fixed seeds, and all sentences were written for this study.
+#
+#   uv run python experiments/p4.py all            # generate (GPU) -> score (CPU) -> profile (GPU) -> analyze
+#   uv run python experiments/p4.py analyze        # rebuild tables/plots from existing results
+#
+# Raw audio and per-clip results go to experiments/p4_results/ (git-ignored);
+# tables and plots for the report go to docs/notes/p4/.
+
+results_dir: experiments/p4_results
+report_dir: docs/notes/p4
+cfg_value: 2.0
+inference_timesteps: 10
+
+voices:
+  narrator:
+    description: 中年男性，沉穩的朗讀聲音，語速適中
+    seed: 11
+  young_f:
+    description: 二十多歲的年輕女性，聲音清脆明亮
+    seed: 22
+  old_m:
+    description: 六十歲左右的男性，嗓音低沉沙啞，語速慢
+    seed: 33
+
+# Seed audio text (also the prompt_text for ultimate cloning)
+audition_text: 這是一段語音測試。今天天氣真不錯，你覺得呢？我想說的是，無論發生什麼事，我們都要堅持下去！畢竟，生活總是充滿了各種各樣的可能性。
+
+# E1: Voice Design consistency (same description, different seeds)
+e1:
+  sentence: 夜色籠罩了整座城市，街道上行人稀少，只有遠處的路燈還亮著。
+  reps: 10
+
+# E2: emotion prefix in controllable cloning; E2b: emotion in the Voice Design description
+e2:
+  sentence: 這句話用來測試不同情緒下的語音效果，內容本身沒有任何情緒。
+  emotions:            # prefix -> emotion2vec label it should raise ("" = no prefix baseline)
+    "": null
+    平靜: neutral
+    開心: happy
+    憤怒: angry
+    悲傷: sad
+    驚訝: surprised
+  cfgs: [1.5, 2.0, 2.5]
+  reps: 5
+  design_reps: 3
+
+# E3: controllable vs ultimate cloning (production prompts)
+e3:
+  sentences:
+    - 早上的公車擠滿了人，大家都低頭看著手機。
+    - 她把信放回抽屜，決定明天再說。
+    - 這家店的咖啡不算便宜，但老闆記得每位客人的名字。
+    - 雨停之後，空氣裡有一股泥土的味道。
+    - 你確定要現在出發嗎？天已經快黑了。
+    - 他笑了笑，說這件事其實沒有那麼複雜。
+    - 圖書館三樓靠窗的位置，是我最喜歡的角落。
+    - 如果明天還是下雨，我們就改去看電影吧！
+    - 會議比預定的時間晚了二十分鐘才開始。
+    - 貓咪趴在窗台上，尾巴懶洋洋地晃來晃去。
+  reps: 2
+
+# E4a: Traditional vs Simplified input; sentences contain characters whose
+# Simplified form differs or is ambiguous (菸, 乾, 髮, 後, 裡, 著, 鬆, 麵, 鐘, 於)
+e4a:
+  sentences:
+    - 他點了一根菸，靠在牆邊發呆。
+    - 這件事就乾脆交給你處理吧。
+    - 她剪了短髮，看起來輕鬆多了。
+    - 下課後，我們在教室裡等著老師。
+    - 桌上那碗麵已經涼了。
+    - 牆上的時鐘停在三點十五分。
+    - 關於那天的事，他始終沒有解釋。
+    - 衣服曬乾了，摸起來暖暖的。
+    - 屋裡瀰漫著淡淡的菸味。
+    - 他放鬆肩膀，慢慢吐了一口氣。
+  reps: 2
+
+# E4b: generation length vs quality (prefixes of one passage, cut at the nearest punctuation)
+e4b:
+  passage: >-
+    清晨的市場總是最熱鬧的時候。攤販們一邊整理貨架，一邊大聲招呼來往的客人，
+    魚販把剛到的漁獲倒進冰塊裡，菜販則忙著把青菜一把一把綁好。空氣裡混著海水、泥土和炸物的味道，
+    偶爾還有一兩聲機車的喇叭。我提著袋子慢慢走，看見賣豆花的阿姨正在舀第一碗，熱氣從碗口冒出來，
+    在冷冷的早晨裡顯得特別溫暖。旁邊的老先生坐在小板凳上看報紙，身邊的收音機播著老歌，
+    聲音不大，卻剛好蓋過了遠處的人聲。走到市場盡頭，太陽終於從屋頂後面探出頭來，
+    把整條街照得金黃，彷彿新的一天到這時候才真正開始。
+  lengths: [10, 30, 60, 120, 200]
+  voices: [narrator, young_f]
+  reps: 5
+
+# E5: speed profiling
+e5:
+  sentence: 這是一段用來量測生成速度的句子，長度大約四秒。
+  warmup_calls: 5
+  calls_per_mode: 5

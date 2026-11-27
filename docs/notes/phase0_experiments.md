@@ -1,5 +1,7 @@
 # Phase 0 Experiment Results
 
+> These are listening-based notes. They were re-tested with metrics in P4: see [`p4_findings.md`](p4_findings.md) for what held up (Voice Design inconsistency, ineffective emotion prefixes, no cfg effect) and what did not (cloning RTF 5.44, Voice Design emotion).
+
 Date: 2026-06-06
 GPU: RTX 5060 Laptop (8GB VRAM)
 Model: VoxCPM2 v2.0.3
