@@ -30,7 +30,9 @@
 | `gen_time_s` | float \| null | 生成耗時（秒）；沿用時保留原始值 |
 | `rtf` | float \| null | `gen_time_s / duration_s` |
 | `error` | str \| null | `failed` 時的錯誤訊息 |
-| `metrics` | object | 預留給品質指標（P3），目前為 `{}` |
+| `seed` 補充 | | 有重試或選擇性重生時，是**被選中那次**的 seed |
+| `metrics` | object | 被選中那次的 QA 指標（定義見 `qa_metrics.md`）；沒跑 QA 時為 `{}` |
+| `attempts` | list | 每一次生成：`attempt`（0 = 第一次，之後為重試／重生序號）、`seed`、`gen_time_s`、`metrics`（沒跑 QA 為 `null`）、`chosen`（恰好一筆為 `true`）。P3 之前的 manifest 沒有這個欄位，讀取時視為空清單 |
 
 ## cache key 的組成
 
@@ -40,8 +42,13 @@
 - `clone_mode` 不直接存，而是透過它決定的參數組合（有沒有 `prompt_wav_path`、文字有沒有 style 前綴）反映在 key 裡。
 - `model`：上面的 `model.id`。
 - `seed`：`"auto"`（預設，seed 由 key 推導：`int(key[:8], 16) & 0x7FFFFFFF`）或 CLI `--seed` 指定的整數。
+- 重試用的 seed 不影響 key：第 n 次為 `attempt_seed(base, n)`，內容沒變時下次執行仍沿用被選中的那次。
 
 不在 key 裡的：停頓相關欄位（`paragraph_end`、`pause_after`、config `silence`）、輸出格式、段落序號。
+
+## 同一句出現多次
+
+內容相同的段落 cache key 相同。沿用時依出現順序配對：第 k 個出現的段落拿上一輪第 k 個同 key 的檔案與紀錄，所以各自重生過的 take 會分別保留。目前的出現次數比快取檔案多時，多出來的段落複製第一個檔案。執行中沿用的檔案暫存在 `segments/.staging/<key>.<n>.wav`，整章完成才刪除。
 
 ## 範例
 
@@ -60,13 +67,17 @@
       "key": "9f2c…", "status": "ok", "file": "001_narrator.wav",
       "origin": "generated", "seed": 1932771340,
       "duration_s": 2.48, "gen_time_s": 3.1, "rtf": 1.25,
-      "error": null, "metrics": {}
+      "error": null, "metrics": {"cer": 0.0, "speaker_sim": 0.82, "flags": [], "asr_text": "旁白第一句", "…": "…"},
+      "attempts": [
+        {"attempt": 0, "seed": 1503342211, "gen_time_s": 3.0, "metrics": {"cer": 0.4, "…": "…"}, "chosen": false},
+        {"attempt": 1, "seed": 1932771340, "gen_time_s": 3.1, "metrics": {"cer": 0.0, "…": "…"}, "chosen": true}
+      ]
     },
     {
       "index": 2, "role": "角色A", "text": "角色A的台詞！",
       "key": "41d0…", "status": "failed", "file": null,
       "origin": null, "seed": null, "duration_s": null, "gen_time_s": null, "rtf": null,
-      "error": "RuntimeError: CUDA out of memory", "metrics": {}
+      "error": "RuntimeError: CUDA out of memory", "metrics": {}, "attempts": []
     }
   ]
 }

@@ -22,3 +22,13 @@ silence:
 output:
   format: both            # wav / segments / both
   sample_rate: 48000
+
+qa:                       # automatic quality checks (docs/reference/qa_metrics.md)
+  enabled: true           # run during `narrator generate` (CLI: --qa / --no-qa)
+  device: cpu             # keep the GPU for TTS
+  max_attempts: 3         # takes per segment incl. the first; >1 retries failures
+  thresholds:             # chosen from the ch01 report (2026-11-27); null = measure only
+    cer_max: 0.2
+    speaker_sim_min: 0.8
+    speaker_sim_min_duration_s: 2.0
+    fail_flags: [truncated, clipping, no_speech, long_gap]

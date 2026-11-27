@@ -92,6 +92,17 @@ def derive_seed(key: str) -> int:
     return int(key[:8], 16) & 0x7FFFFFFF
 
 
+def attempt_seed(base_seed: int, attempt: int) -> int:
+    """Seed for retry / regeneration number `attempt` (0 = the base seed itself).
+
+    Deterministic, so a retried chapter can be reproduced from the manifest.
+    """
+    if attempt == 0:
+        return base_seed
+    h = hashlib.sha256(f"{base_seed}:{attempt}".encode()).hexdigest()
+    return int(h[:8], 16) & 0x7FFFFFFF
+
+
 def load_manifest(output_dir: str | Path) -> dict | None:
     path = Path(output_dir) / MANIFEST_NAME
     if not path.is_file():
@@ -138,7 +149,8 @@ def make_entry(index: int, segment: dict, key: str | None, **fields) -> dict:
         "gen_time_s": None,
         "rtf": None,
         "error": None,
-        "metrics": {},  # reserved for quality metrics (P3)
+        "metrics": {},  # QA metrics of the chosen take (P3); {} when QA did not run
+        "attempts": [],  # every generation take: attempt, seed, gen_time_s, metrics, chosen
     }
     entry.update(fields)
     return entry

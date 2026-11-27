@@ -49,6 +49,8 @@ uv run narrator seed -p 作品名                       # Voice Design seed cand
 uv run narrator seed -p 作品名 --select              # pick one per role
 uv run narrator generate -p 作品名 -c ch01.json --dry-run   # what would be (re)generated
 uv run narrator generate -p 作品名 --all             # every chapter, model loaded once
+uv run narrator qa -p 作品名 -c ch01.json             # QA report: CER, speaker similarity, signal checks
+uv run narrator generate -p 作品名 -c ch01.json --regenerate-worst 10   # regenerate only the worst segments
 uv run narrator test -t "測試文本" -d "年輕女性"       # single-sentence test
 ```
 

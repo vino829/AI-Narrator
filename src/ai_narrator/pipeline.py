@@ -20,7 +20,7 @@ import time
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import soundfile as sf
@@ -30,12 +30,15 @@ from .config import Config
 from .model import load_model, model_sample_rate, set_seed
 from .schemas import load_input, load_voices
 
+if TYPE_CHECKING:
+    from .qa import Evaluator
+
 log = logging.getLogger(__name__)
 
 NEUTRAL_STYLE = "語氣平穩自然"
 
 # Fields carried over when a cached segment is reused
-_CARRY_FIELDS = ("origin", "seed", "gen_time_s", "rtf", "metrics")
+_CARRY_FIELDS = ("origin", "seed", "gen_time_s", "rtf", "metrics", "attempts")
 
 
 class LegacySegmentsError(RuntimeError):
@@ -231,11 +234,37 @@ def plan_segments(
 
 
 @dataclass
+class CachedTake:
+    """An audio file from a previous run and the manifest entry it belongs to.
+
+    meta is None for a crash leftover in segments/.staging whose record was lost.
+    """
+
+    path: Path
+    meta: dict | None
+
+
+@dataclass
 class CacheMatch:
-    reusable: dict[str, Path] = field(default_factory=dict)  # key -> current file
-    uses: dict[str, int] = field(default_factory=dict)  # key -> segments reusing it
+    # key -> cached takes, in previous-manifest order (duplicate lines keep one each)
+    takes: dict[str, list[CachedTake]] = field(default_factory=dict)
+    # 0-based index -> (take, own): own=True if this segment owns the file, False if
+    # it shares a copy (more occurrences of the line than cached files).
+    assigned: dict[int, tuple[CachedTake, bool]] = field(default_factory=dict)
+    regenerate: frozenset[int] = frozenset()
     rejected_rate: list[str] = field(default_factory=list)  # files with wrong sample rate
     rejected_unreadable: list[str] = field(default_factory=list)  # files soundfile cannot open
+
+    def reused(self, i: int) -> bool:
+        return i in self.assigned and i not in self.regenerate
+
+    @property
+    def n_reused(self) -> int:
+        return sum(1 for i in self.assigned if i not in self.regenerate)
+
+
+def _record_for(key: str, old_entries: list[dict]) -> dict | None:
+    return next((e for e in old_entries if e.get("key") == key and e.get("origin")), None)
 
 
 def match_cache(
@@ -246,42 +275,52 @@ def match_cache(
     force: bool = False,
     regenerate: Collection[int] = (),
 ) -> CacheMatch:
-    """Find planned segments whose audio can be reused.
+    """Assign cached audio to planned segments.
 
-    `regenerate` holds 0-based indices that must not reuse audio (hook for
-    selective regeneration; P3 adds seed variation on top of it).
+    Takes are matched by content key and occurrence: the k-th segment with a
+    key gets the k-th cached file with that key, so repeated lines each keep
+    their own (possibly regenerated) take. Indices in `regenerate` are still
+    assigned their own take: it becomes the previous take that a new one must
+    beat, and it stays on disk until the new take is saved.
     """
-    m = CacheMatch()
+    m = CacheMatch(regenerate=frozenset(regenerate))
     if force:
         return m
+    wanted = {item.key for item in plan if item and item.key and item.error is None}
     staging_dir = segments_dir / mf.STAGING_DIR
+    candidates: list[tuple[str, CachedTake]] = []
     for e in old_entries:
-        if e.get("status") == "ok" and e.get("file") and e.get("key"):
-            p = segments_dir / e["file"]
-            if p.is_file():
-                m.reusable.setdefault(e["key"], p)
+        if e.get("status") == "ok" and e.get("file") and e.get("key") in wanted:
+            path = segments_dir / e["file"]
+            if path.is_file():
+                candidates.append((e["key"], CachedTake(path, e)))
     if staging_dir.is_dir():
-        for p in staging_dir.glob("*.wav"):
-            m.reusable.setdefault(p.stem, p)
+        for path in sorted(staging_dir.glob("*.wav")):
+            key = path.name.split(".")[0]  # "<key>.wav" (P1/P2) or "<key>.<n>.wav"
+            if key in wanted:
+                candidates.append((key, CachedTake(path, _record_for(key, old_entries))))
 
-    for i, item in enumerate(plan):
-        if item and item.error is None and item.key in m.reusable and i not in regenerate:
-            m.uses[item.key] = m.uses.get(item.key, 0) + 1
-
-    for key in list(m.uses):
-        path = m.reusable[key]
+    for key, take in candidates:
         try:
-            sr = sf.info(str(path)).samplerate
+            sr = sf.info(str(take.path)).samplerate
         except Exception as e:  # unreadable / truncated file: regenerate just this one
-            log.warning("Cached %s is unreadable (%s); will regenerate", path.name, e)
-            m.rejected_unreadable.append(path.name)
-            del m.uses[key]
-            del m.reusable[key]
+            log.warning("Cached %s is unreadable (%s); will regenerate", take.path.name, e)
+            m.rejected_unreadable.append(take.path.name)
             continue
         if sr != sample_rate:
-            log.warning("Cached %s is %d Hz (model: %d Hz); will regenerate", path.name, sr, sample_rate)
-            m.rejected_rate.append(path.name)
-            del m.uses[key]
+            log.warning("Cached %s is %d Hz (model: %d Hz); will regenerate", take.path.name, sr, sample_rate)
+            m.rejected_rate.append(take.path.name)
+            continue
+        m.takes.setdefault(key, []).append(take)
+
+    occurrence: dict[str, int] = {}
+    for i, item in enumerate(plan):
+        if not item or item.error is not None or item.key not in m.takes:
+            continue
+        k = occurrence.get(item.key, 0)
+        occurrence[item.key] = k + 1
+        takes = m.takes[item.key]
+        m.assigned[i] = (takes[k], True) if k < len(takes) else (takes[0], False)
     return m
 
 
@@ -301,6 +340,7 @@ def preview(
     config: Config,
     force: bool = False,
     seed: int | None = None,
+    regenerate: Collection[int] = (),
 ) -> dict:
     """Dry run of synthesize(): what would be reused / generated. No model load.
 
@@ -314,16 +354,15 @@ def preview(
     _check_legacy(existing, segments_dir, force)
 
     plan = plan_segments(data["segments"], voices, config, mf.model_fingerprint(config.model.path), seed)
-    match = match_cache(plan, existing["segments"] if existing else [], segments_dir, config.output.sample_rate, force)
-    remaining = dict(match.uses)
+    old = existing["segments"] if existing else []
+    match = match_cache(plan, old, segments_dir, config.output.sample_rate, force, regenerate)
     reuse, generate, errors = [], [], []
     for i, item in enumerate(plan):
         if item is None:
             continue
         if item.error:
             errors.append((i + 1, item.error))
-        elif item.key is not None and remaining.get(item.key, 0) > 0:
-            remaining[item.key] -= 1
+        elif match.reused(i):
             reuse.append(i + 1)
         else:
             generate.append(i + 1)
@@ -363,15 +402,24 @@ def format_preview(p: dict) -> str:
 
 
 def _stage_cached(match: CacheMatch, old_entries: list[dict], segments_dir: Path) -> None:
-    """Move reused files aside so renumbering cannot overwrite them, then
-    delete every other file the old manifest owned (stale numbering)."""
+    """Move every assigned take (reused or kept as the previous take of a
+    regenerated segment) into segments/.staging under a unique name, so
+    renumbering cannot overwrite it; then delete the other files the old
+    manifest owned (stale numbering). Staged files are removed only after
+    the run succeeds, so a crash never loses a take."""
     staging_dir = segments_dir / mf.STAGING_DIR
     staging_dir.mkdir(exist_ok=True)
-    for key in match.uses:
-        dst = staging_dir / f"{key}.wav"
-        if match.reusable[key] != dst:
-            os.replace(match.reusable[key], dst)
-            match.reusable[key] = dst
+    needed = {id(take) for take, _ in match.assigned.values()}
+    for key, takes in match.takes.items():
+        for n, take in enumerate(takes):
+            if id(take) not in needed:
+                continue
+            dst = staging_dir / f"{key}.{n}.wav"
+            if take.path != dst:
+                if dst.exists() and dst != take.path:
+                    dst = staging_dir / f"{key}.{n}.{id(take)}.wav"
+                os.replace(take.path, dst)
+                take.path = dst
     for e in old_entries:
         if e.get("file"):
             stale = segments_dir / e["file"]
@@ -397,6 +445,7 @@ def synthesize(
     output_format: str | None = None,
     seed: int | None = None,
     regenerate: Collection[int] = (),
+    qa: "Evaluator | None" = None,
 ) -> dict:
     """Generate one chapter.
 
@@ -412,7 +461,13 @@ def synthesize(
         output_format: "wav" | "segments" | "both"; defaults to config.output.format.
         seed: Fixed seed for every segment. None = per-segment seed derived
             from the content key (reproducible and recorded in the manifest).
-        regenerate: 0-based indices to generate even if cached.
+        regenerate: 0-based indices to generate even if cached, with a new
+            seed (attempt number continues from the manifest).
+        qa: Evaluator for automatic quality checks. When given, every new
+            take is scored; a take failing config.qa.thresholds is retried
+            with a new seed up to config.qa.max_attempts takes, and the best
+            take is kept. Cached segments without metrics are scored but not
+            regenerated. None = no QA (behaviour identical to before P3).
 
     Returns:
         The final manifest dict (as saved to manifest.json).
@@ -439,27 +494,27 @@ def synthesize(
     # 1-2. plan and cache
     plan = plan_segments(segments, voices, config, model_id, seed)
     old_entries = existing["segments"] if existing else []
-    old_meta = {e["key"]: e for e in old_entries if e.get("key") and e.get("origin")}
     match = match_cache(plan, old_entries, segments_dir, sample_rate, force, regenerate)
     _stage_cached(match, old_entries, segments_dir)
 
     manifest = mf.new_manifest(str(input_path), data, sample_rate, model_id)
     for i, (seg, item) in enumerate(zip(segments, plan, strict=True)):
         carry = {}
-        if item and item.key in match.uses and item.key in old_meta:
-            carry = {k: old_meta[item.key].get(k) for k in _CARRY_FIELDS}
+        take = match.assigned.get(i, (None, False))[0]
+        if take is not None and take.meta:
+            # Reused, or regenerated: keep the previous take's record until a
+            # new take replaces it (a crash then still knows where audio came from).
+            carry = {k: take.meta.get(k) for k in _CARRY_FIELDS}
         manifest["segments"].append(mf.make_entry(i + 1, seg, item.key if item else None, **carry))
     mf.save_manifest(output_dir, manifest)
-    if match.uses:
-        log.info("Reusing %d cached segment(s) (use --force to regenerate)", sum(match.uses.values()))
+    if match.n_reused:
+        log.info("Reusing %d cached segment(s) (use --force to regenerate)", match.n_reused)
 
     # 3. generate
-    stats: dict[str, Any] = {"total": total, "generated": 0, "reused": 0, "skipped_empty": 0}
+    stats: dict[str, Any] = {"total": total, "generated": 0, "reused": 0, "skipped_empty": 0, "retried": 0}
     failures: list[dict] = []
     audio: dict[int, np.ndarray] = {}
     t_start = time.time()
-    uses = match.uses
-    reusable = match.reusable
 
     progress = _progress(enumerate(segments), total)
     for i, seg in progress:
@@ -478,59 +533,88 @@ def synthesize(
             continue
 
         target = segments_dir / seg_filename(i, role)
-        key = item.key
         wav = None
 
-        # `regenerate` is checked per index: with duplicate content an earlier
-        # line must not consume the cached copy reserved for a later one.
-        if key is not None and i not in regenerate and uses.get(key, 0) > 0:
+        seed_audio = (item.voice or {}).get("seed_audio")
+        if match.reused(i):
+            take, own = match.assigned[i]
             try:
-                uses[key] -= 1
-                if uses[key] == 0:
-                    os.replace(reusable[key], target)
-                    reusable[key] = target
+                if own:
+                    os.replace(take.path, target)
+                    take.path = target  # a later copy of the same line reads it from here
                 else:
-                    shutil.copy2(reusable[key], target)
+                    shutil.copy2(take.path, target)
                 wav, _ = sf.read(str(target), dtype="float32")
                 entry.update(status="ok", file=target.name, duration_s=round(len(wav) / sample_rate, 3))
                 stats["reused"] += 1
                 log.info("Segment %s/%03d [%s]: cached", idx, total, role)
+                if qa and _needs_metrics(entry.get("metrics"), qa):
+                    entry["metrics"] = qa.evaluate(wav, sample_rate, seg["text"], seed_audio)
             except Exception:
                 log.warning("Segment %s: cached file unusable, regenerating", idx, exc_info=True)
                 wav = None
 
         if wav is None:
-            t0 = time.time()
-            if item.error is None:
-                log.info("Segment %s/%03d [%s] seed=%d: %s", idx, total, role, item.seed, seg["text"].strip()[:40])
-                try:
-                    wav = np.asarray(generate_segment(model, seg, item.voice, config, seed=item.seed), dtype=np.float32)
-                except Exception as e:
-                    log.error("Segment %s (%s) generation failed:", idx, role, exc_info=True)
-                    item.error = f"{type(e).__name__}: {e}"
-                    wav = None
+            prior = None
+            if i in regenerate and i in match.assigned:
+                prior = _load_prior(match.assigned[i][0], entry, seg["text"], seed_audio, sample_rate, qa)
+            wav, takes = _generate_takes(
+                model,
+                seg,
+                item,
+                config,
+                qa,
+                sample_rate,
+                first_attempt=_next_attempt(entry.get("attempts")) if i in regenerate else 0,
+                prior=prior,
+                label=f"{idx}/{total:03d} [{role}]",
+            )
+            previous = list(entry.get("attempts") or [])
+            if prior is not None and not previous:
+                # A take with no recorded history (migrated, or generated before P3):
+                # record it so its metrics are kept and exactly one take is `chosen`.
+                previous = [
+                    {
+                        "attempt": None,
+                        "seed": prior[1].get("seed"),
+                        "gen_time_s": entry.get("gen_time_s"),
+                        "metrics": prior[1].get("metrics"),
+                        "chosen": True,
+                    }
+                ]
+            new_takes = [t for t in takes if not t.get("previous")]
             if wav is None:
                 if target.exists():
                     target.unlink()  # never leave a stale file under this name
-                entry.update(status="failed", file=None, error=item.error, origin=None)
+                entry.update(status="failed", file=None, error=item.error, origin=None, attempts=previous + new_takes)
                 failures.append(entry)
             else:
-                elapsed = time.time() - t0
+                chosen = next(t for t in takes if t["chosen"])
                 duration = len(wav) / sample_rate
                 sf.write(str(target), wav, sample_rate)
-                entry.update(
-                    status="ok",
-                    file=target.name,
-                    origin="generated",
-                    seed=item.seed,
-                    duration_s=round(duration, 3),
-                    gen_time_s=round(elapsed, 3),
-                    rtf=round(elapsed / duration, 3) if duration > 0 else None,
-                    error=None,
-                    metrics={},
-                )
+                if chosen.get("previous"):
+                    # The earlier take won: its provenance (origin, seed, timing,
+                    # attempt history) was carried into the entry; keep it.
+                    entry.update(status="ok", file=target.name, duration_s=round(duration, 3), error=None)
+                    entry["metrics"] = chosen.get("metrics") or {}
+                    entry["attempts"] = previous + new_takes
+                else:
+                    gen = chosen["gen_time_s"]
+                    entry.update(
+                        status="ok",
+                        file=target.name,
+                        origin="generated",
+                        seed=chosen["seed"],
+                        duration_s=round(duration, 3),
+                        gen_time_s=gen,
+                        rtf=round(gen / duration, 3) if duration > 0 else None,
+                        error=None,
+                        metrics=chosen.get("metrics") or {},
+                    )
+                    entry["attempts"] = [dict(t, chosen=False) for t in previous] + new_takes
                 stats["generated"] += 1
-                log.info("  -> %.1fs audio, generated in %.1fs (RTF=%.2f)", duration, elapsed, entry["rtf"] or 0)
+                if len(new_takes) > 1:
+                    stats["retried"] += 1
 
         if wav is not None:
             audio[i] = wav
@@ -552,9 +636,114 @@ def synthesize(
     # 5. report
     stats["output"] = str(full_path or segments_dir)
     stats["manifest"] = str(output_dir / mf.MANIFEST_NAME)
+    if qa is not None:
+        from .qa.report import build_report, write_csv
+
+        rows = [e for e in manifest["segments"] if e.get("status") == "ok"]
+        title = f"{data.get('title') or ''} {data.get('chapter') or ''}".strip()
+        timing = {"evaluated": qa.evaluated, "qa_time_s": qa.total_time_s, "audio_s": stats["duration_s"]}
+        report = build_report(title, rows, config.qa.thresholds, config.qa.report_worst, timing)
+        (output_dir / "qa_report.md").write_text(report, encoding="utf-8")
+        write_csv(rows, output_dir / "qa_metrics.csv")
+        stats["qa_failed"] = sum(1 for e in rows if qa.failures(e.get("metrics")))
+        stats["qa_report"] = str(output_dir / "qa_report.md")
     for line in format_report(stats, failures).splitlines():
         (log.warning if line.startswith("  #") else log.info)(line)
     return manifest
+
+
+def _needs_metrics(metrics: dict | None, qa: "Evaluator") -> bool:
+    """True if metrics are missing or were measured with other QA settings
+    (models, signal checks); thresholds alone do not invalidate them."""
+    return not metrics or metrics.get("measure_id") != qa.measure_id
+
+
+def _load_prior(
+    take: CachedTake, entry: dict, text: str, seed_audio: str | None, sample_rate: int, qa: "Evaluator | None"
+) -> tuple[np.ndarray, dict] | None:
+    """The previous take of a segment being regenerated, with comparable metrics."""
+    try:
+        wav, _ = sf.read(str(take.path), dtype="float32")
+    except Exception:
+        log.warning("Segment %03d: previous take unreadable; not kept", entry["index"], exc_info=True)
+        return None
+    record = {"seed": entry.get("seed"), "metrics": entry.get("metrics") or None, "previous": True}
+    if qa is not None and _needs_metrics(record["metrics"], qa):
+        record["metrics"] = qa.evaluate(wav, sample_rate, text, seed_audio)  # same yardstick as the new takes
+    return wav, record
+
+
+def _next_attempt(attempts: list[dict] | None) -> int:
+    nums = [t["attempt"] for t in attempts or [] if isinstance(t.get("attempt"), int)]
+    return max(nums) + 1 if nums else 1
+
+
+def _generate_takes(
+    model,
+    seg: dict,
+    item: PlanItem,
+    config: Config,
+    qa: "Evaluator | None",
+    sample_rate: int,
+    first_attempt: int = 0,
+    prior: tuple[np.ndarray, dict] | None = None,
+    label: str = "",
+) -> tuple[np.ndarray | None, list[dict]]:
+    """Generate up to qa.max_attempts takes (1 without QA) and pick the best.
+
+    Returns (wav or None, take records). Each new take is recorded as
+    {attempt, seed, gen_time_s, metrics, chosen}; exactly one record has
+    chosen=True when a wav is returned. `prior` = (wav, record with
+    previous=True) of a segment being regenerated: with QA it stays unless a
+    new take beats it; without QA it stays only if every new take fails.
+    """
+    if item.error is not None or item.seed is None:
+        return None, []
+
+    max_takes = config.qa.max_attempts if qa else 1
+    seed_audio = (item.voice or {}).get("seed_audio")
+    candidates: list[tuple[np.ndarray, dict]] = [prior] if prior is not None else []
+
+    records: list[dict] = []
+    for k in range(max_takes):
+        n = first_attempt + k
+        seed = mf.attempt_seed(item.seed, n)
+        note = f" (attempt {n})" if n else ""
+        log.info("Segment %s seed=%d%s: %s", label, seed, note, seg["text"].strip()[:40])
+        t0 = time.time()
+        try:
+            wav = np.asarray(generate_segment(model, seg, item.voice, config, seed=seed), dtype=np.float32)
+        except Exception as e:
+            log.error("Segment %s generation failed:", label, exc_info=True)
+            item.error = f"{type(e).__name__}: {e}"
+            records.append({"attempt": n, "seed": seed, "gen_time_s": None, "metrics": None, "chosen": False})
+            continue
+        gen = round(time.time() - t0, 3)
+        duration = len(wav) / sample_rate
+        log.info("  -> %.1fs audio, generated in %.1fs (RTF=%.2f)", duration, gen, gen / duration if duration else 0)
+        metrics = qa.evaluate(wav, sample_rate, seg["text"], seed_audio) if qa else None
+        rec = {"attempt": n, "seed": seed, "gen_time_s": gen, "metrics": metrics, "chosen": False}
+        records.append(rec)
+        candidates.append((wav, rec))
+        reasons = qa.failures(metrics) if qa else []
+        if not reasons:
+            break
+        log.warning("  QA failed (%s)%s", "; ".join(reasons), "; retrying" if k + 1 < max_takes else "")
+
+    if not candidates:
+        return None, records  # every new take failed and there is no previous take
+    item.error = None
+    if qa is None:
+        best_wav, best = candidates[-1]  # no QA: a new take (if any succeeded) replaces the old
+    else:
+        best_wav, best = candidates[0]
+        for wav, rec in candidates[1:]:
+            if qa.better(rec.get("metrics"), best.get("metrics")):
+                best_wav, best = wav, rec
+    best["chosen"] = True
+    if best.get("previous"):
+        records.append(best)
+    return best_wav, records
 
 
 def format_report(stats: dict, failures: list[dict]) -> str:
@@ -568,6 +757,8 @@ def format_report(stats: dict, failures: list[dict]) -> str:
         f"  新生成         : {stats['generated']}",
         f"  沿用快取       : {stats['reused']}",
         f"  失敗           : {len(failures)}",
+        *([f"  QA 重試段數     : {stats['retried']}"] if stats.get("retried") else []),
+        *([f"  QA 未通過       : {stats['qa_failed']}（{stats['qa_report']}）"] if "qa_failed" in stats else []),
         f"  跳過（空文本）  : {stats['skipped_empty']}",
         f"  總音頻時長      : {int(minutes)}:{secs:04.1f}",
         f"  總生成耗時      : {int(e_min)}:{e_sec:04.1f}",

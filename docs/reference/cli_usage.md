@@ -60,6 +60,9 @@ narrator generate -p 作品名 -c ch01.json
 | `--force` | | 強制重新生成所有段落（忽略快取） | `false` |
 | `--seed` | | 所有段落使用同一個 seed | 每段由內容雜湊推導 |
 | `--dry-run` | | 只顯示會沿用／生成哪些段落，不載入模型、不寫檔 | `false` |
+| `--qa` / `--no-qa` | | 生成時做 QA（CER、speaker 相似度、訊號檢查），未通過門檻時重試 | config `qa.enabled`（`true`） |
+| `--regenerate` | | 只重生指定段落（1 起算的編號，可多個），換新 seed | |
+| `--regenerate-worst` | | 重生 manifest 中 QA 指標最差的 K 段（需要已有 metrics） | |
 
 **輸出格式說明：**
 
@@ -104,6 +107,47 @@ narrator generate -p 作品名 --all
 ```
 
 批次執行時每章各自寫自己的 manifest 與完整檔，最後列出各章失敗段數。尚未提供全書拼接（章節間停頓／提示音）。
+
+**QA 與選擇性重生**（指標與門檻詳見 `qa_metrics.md`）：
+
+```bash
+narrator generate -p 作品名 -c ch01.json                         # 預設：評估每段並重試未過門檻的，寫 qa_report.md / qa_metrics.csv
+narrator generate -p 作品名 -c ch01.json --no-qa                 # 不做 QA
+narrator generate -p 作品名 -c ch01.json --regenerate 12 40      # 只重生第 12、40 段
+narrator generate -p 作品名 -c ch01.json --regenerate-worst 10   # 重生最差 10 段，不比舊的好就保留舊的
+narrator generate -p 作品名 -c ch01.json --regenerate 12 --dry-run   # 先確認會重生哪些
+```
+
+重生的段落改用下一個嘗試序號的 seed（`attempt_seed`），其他段落完全不動。選擇性重生一次只能處理一章。
+
+---
+
+### `qa` — 評估既有音檔
+
+對已生成的章節逐段計算 CER（Paraformer-zh）、speaker 相似度（CAM++）與訊號檢查，在章節輸出資料夾寫 `qa_report.md`（分布、最差 K 段、耗時）與 `qa_metrics.csv`。音檔唯讀；manifest 預設不改。
+
+```bash
+narrator qa -p 作品名 -c ch01.json
+narrator qa -p 作品名 --all --update-manifest
+```
+
+| 參數 | 說明 | 預設值 |
+|------|------|--------|
+| `--chapter` / `--all` | 章節（可多個）或全部 | 擇一必填 |
+| `--update-manifest` | 把 metrics 寫進 manifest（之後 `--regenerate-worst` 用得到） | `false` |
+| `--reuse-metrics` | manifest 已有同版本 metrics 的段落不重算 | `false` |
+
+第一次執行會下載 Paraformer-zh（0.89 GB）與 CAM++（約 30 MB）。預設在 CPU 上跑（`qa.device`）。
+
+---
+
+### `check-seeds` — 檢查 seed 音檔與 prompt_text
+
+```bash
+narrator check-seeds -p 作品名
+```
+
+轉寫每個角色的 seed 音檔，與 voices.json 的 `prompt_text` 比對。CER > 0.1、沒有 `prompt_text`，或多個角色共用同一段 `prompt_text` 時會警告。ultimate cloning 會把 `prompt_text` 當成 seed 音檔的逐字稿，兩者不一致會誤導模型。
 
 ---
 
@@ -278,6 +322,17 @@ silence:                       # 段落間靜音時長（毫秒）
 output:
   format: both                 # 預設輸出格式
   sample_rate: 48000           # 預期取樣率；實際以模型為準，不一致時警告
+
+qa:                            # 品質檢查（可省略；說明見 qa_metrics.md）
+  enabled: true                # generate 時是否做 QA（CLI --qa / --no-qa 覆寫）
+  device: cpu                  # QA 模型的裝置；cpu 把 GPU 留給 TTS
+  max_attempts: 3              # 每段最多生成幾次（含第一次）；1 = 不重試
+  thresholds:                  # 依 ch01 分布報告決定；null = 只量測不攔截
+    cer_max: 0.2
+    speaker_sim_min: 0.8
+    speaker_sim_min_duration_s: 2.0   # 比這短的段落不檢查相似度
+    fail_flags: [truncated, clipping, no_speech, long_gap]
+  signal: {...}                # 訊號檢查門檻（見 qa_metrics.md）
 
 seed:                          # narrator seed（可省略）
   candidates: 3

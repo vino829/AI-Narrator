@@ -33,3 +33,40 @@
 ### Build backend：hatchling
 
 - 選 hatchling 而非 uv_build：套件資料（`project_template/`）會依 `.gitignore` 自動打包，行為較好預測。
+
+## 2026-11-27（P3 品質閘：指標模型選型）
+
+開發者決定：ASR 用 Paraformer-zh（第二意見之後補）、speaker 相似度用 CAM++、MOS 先不用模型只做訊號檢查、繁簡轉換用 OpenCC。
+
+### ASR（CER）
+
+| 候選 | 授權 | 大小 | 依賴 | 說明 |
+|------|------|------|------|------|
+| **Paraformer-zh**（`funasr/paraformer-zh`，220M，非自回歸）✅ | HF card：Apache-2.0（FunASR 另有 MODEL_LICENSE，ModelScope 頁面未直接查到全文） | 0.89 GB | funasr（voxcpm 既有依賴，無新增） | Seed-TTS-eval 中文 CER 的官方 ASR；2026 年的 TTS 論文（Luna-TTS、Confucius4-TTS、M5-TTS）仍沿用，數字可與論文大致對照 |
+| FireRedASR2-AED（約 1.1B） | Apache-2.0 | 約 1 GB+ | 新套件 `fireredasr2s`（依賴未查） | 開源中文 ASR 中準確度前段；FireRedASR2-LLM（8B）在其論文中 4 個普通話集平均 CER 2.89%（自報），8 GB 跑不動 |
+| Qwen3-ASR 0.6B／1.7B | Apache-2.0 | 1.9／4.7 GB | 官方 `qwen-asr` 釘 `transformers==4.57.6`；原生 `-hf` checkpoint 需 `transformers>=5.13`；主環境鎖 5.10.2（voxcpm） | 同論文表中 Qwen3-ASR 平均 3.76%（FireRed 團隊測） |
+| Whisper-large-v3 | MIT | 3 GB | — | WenetSpeech Meeting CER 18.87%（FireRed 論文表），不採用 |
+
+- 注意 LLM 型 ASR 的語言模型先驗可能把 TTS 念錯的字「訂正」回來（ASR error correction 研究中 LLM 在低錯誤率區間會 over-correct），用來抓 TTS 錯誤時可能漏報。因此主力用非自回歸的 Paraformer-zh；第二意見之後以不同架構的強 ASR（FireRedASR2-AED 或 Qwen3-ASR）在獨立環境補上，「兩個 ASR 都錯才算 TTS 的問題」。
+- 本機實測（2026-11-27，CPU，funasr 1.3.9）：載入 5.2 s，一段約 5 s 音訊轉寫 0.92 s。輸出為簡體、無標點。
+
+### Speaker 相似度
+
+| 候選 | 授權 | 大小 | 說明 |
+|------|------|------|------|
+| **CAM++**（3D-Speaker `iic/speech_campplus_sv_zh-cn_16k-common`，HF `funasr/campplus`）✅ | Apache-2.0 | 約 30 MB | 中文 20 萬語者訓練；funasr 直接載入，無新依賴；CPU 一段 0.38 s；192 維 embedding |
+| WavLM-large 微調（Seed-TTS-eval SIM） | k2-fsa 鏡像標 Apache-2.0 | 1.3 GB + WavLM 1.2 GB | 可與論文 SIM 對照，但需 vendor 模型程式碼、較慢 |
+
+- 兩者數值不可互比；本專案固定 CAM++，數字**不能**和 Seed-TTS-eval 論文的 SIM 直接比較。
+
+### MOS／音質
+
+- UTMOSv2（MIT）：Audio Turing Test（中文 LLM-TTS）論文中對陷阱題的 F1 僅 0.14（該論文自身方法 0.92），中文缺陷辨識力證據不佳。
+- Audiobox-Aesthetics（CC-BY-4.0）：未找到中文可靠度的證據。
+- 決定：先不用 MOS 模型，只做不需模型的訊號檢查（截斷、削波、靜音、語速異常）；等開發者提供約 20 段好壞標註後再評估 MOS 模型的排序是否一致。
+
+### 繁簡正規化：OpenCC
+
+- `opencc` 1.4.2（PyPI，Apache-2.0，有 win_amd64 與 manylinux cp312 wheel），使用 `tw2s`（台灣正體→簡體，字級）：實測 `t2s` 不會把「看著」的「著」轉成「着」，而 Paraformer 輸出「着」；`tw2sp` 會做詞彙替換（計程車→出租车），反而製造語音中不存在的差異。新增為核心依賴（CER 正規化在 CI 也要測）。
+
+來源：Seed-TTS-eval README（github.com/BytedanceSpeech/seed-tts-eval）、FireRedASR2S 技術報告（arXiv 2603.10420）、Qwen3-ASR 技術報告（arXiv 2601.21337）與 HF 模型卡、3D-Speaker repo、UTMOSv2 HF 模型卡、Audio Turing Test（arXiv 2505.11200）、facebook/audiobox-aesthetics 模型卡。

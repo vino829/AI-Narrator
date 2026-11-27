@@ -146,11 +146,11 @@ class TestStages:
         old = mf.load_manifest(tmp_workspace / "output")
         assert old is not None
         m = match_cache(plan, old["segments"], tmp_workspace / "output" / "segments", SAMPLE_RATE)
-        assert sum(m.uses.values()) == 4
-        assert (
-            match_cache(plan, old["segments"], tmp_workspace / "output" / "segments", SAMPLE_RATE, force=True).uses
-            == {}
-        )
+        assert m.n_reused == 4 and all(own for _, own in m.assigned.values())
+        forced = match_cache(plan, old["segments"], tmp_workspace / "output" / "segments", SAMPLE_RATE, force=True)
+        assert forced.assigned == {}
+        regen = match_cache(plan, old["segments"], tmp_workspace / "output" / "segments", SAMPLE_RATE, regenerate={1})
+        assert regen.n_reused == 3 and 1 in regen.assigned  # still assigned: its previous take
 
 
 class TestPreview:

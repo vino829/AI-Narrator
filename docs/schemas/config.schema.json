@@ -68,6 +68,135 @@
       "title": "OutputSettings",
       "type": "object"
     },
+    "QASettings": {
+      "additionalProperties": false,
+      "description": "Automatic quality checks (docs/reference/qa_metrics.md).",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Run QA during `narrator generate` (--no-qa to skip)",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "device": {
+          "default": "cpu",
+          "description": "Device for the ASR / speaker models; cpu keeps the GPU for TTS",
+          "title": "Device",
+          "type": "string"
+        },
+        "asr_model": {
+          "default": "paraformer-zh",
+          "title": "Asr Model",
+          "type": "string"
+        },
+        "speaker_model": {
+          "default": "cam++",
+          "title": "Speaker Model",
+          "type": "string"
+        },
+        "model_hub": {
+          "default": "hf",
+          "description": "Where funasr downloads models from",
+          "enum": [
+            "hf",
+            "ms"
+          ],
+          "title": "Model Hub",
+          "type": "string"
+        },
+        "max_attempts": {
+          "default": 3,
+          "description": "Generations per segment incl. the first; >1 retries failures",
+          "minimum": 1,
+          "title": "Max Attempts",
+          "type": "integer"
+        },
+        "report_worst": {
+          "default": 10,
+          "description": "Worst segments listed in qa_report.md",
+          "minimum": 0,
+          "title": "Report Worst",
+          "type": "integer"
+        },
+        "thresholds": {
+          "$ref": "#/$defs/QAThresholds",
+          "default": {
+            "cer_max": 0.2,
+            "speaker_sim_min": 0.8,
+            "speaker_sim_min_duration_s": 2.0,
+            "fail_flags": [
+              "truncated",
+              "clipping",
+              "no_speech",
+              "long_gap"
+            ]
+          }
+        },
+        "signal": {
+          "$ref": "#/$defs/SignalSettings",
+          "default": {
+            "silence_dbfs": -45.0,
+            "clip_ratio_max": 0.001,
+            "max_gap_s": 1.5,
+            "tail_dbfs": -30.0,
+            "min_chars_per_s": 2.0,
+            "max_chars_per_s": 8.0
+          }
+        }
+      },
+      "title": "QASettings",
+      "type": "object"
+    },
+    "QAThresholds": {
+      "additionalProperties": false,
+      "description": "Gate. A null threshold is measured but never fails a segment.\n\nDefaults chosen by the developer from the ch01 distribution report\n(2026-11-27, 282 segments): CER > 0.2 -> 11 segments (3.9%); speaker_sim\n< 0.8 among segments >= 2 s -> 4 segments. Re-check with `narrator qa`\nwhen the TTS model or voices change.",
+      "properties": {
+        "cer_max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0.2,
+          "title": "Cer Max"
+        },
+        "speaker_sim_min": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0.8,
+          "title": "Speaker Sim Min"
+        },
+        "speaker_sim_min_duration_s": {
+          "default": 2.0,
+          "description": "speaker_sim_min applies only to segments at least this long (embeddings of short clips are noisy)",
+          "minimum": 0,
+          "title": "Speaker Sim Min Duration S",
+          "type": "number"
+        },
+        "fail_flags": {
+          "description": "Signal flags that fail a segment",
+          "items": {
+            "type": "string"
+          },
+          "title": "Fail Flags",
+          "type": "array"
+        }
+      },
+      "title": "QAThresholds",
+      "type": "object"
+    },
     "SeedSettings": {
       "additionalProperties": false,
       "description": "Seed-audio candidate generation (`narrator seed`).\n\nA role's own `audition_text` in voices.json takes precedence.",
@@ -90,6 +219,54 @@
         }
       },
       "title": "SeedSettings",
+      "type": "object"
+    },
+    "SignalSettings": {
+      "additionalProperties": false,
+      "description": "Model-free audio checks. Each check adds a flag; flags gate only if\nlisted in qa.thresholds.fail_flags. Defaults are heuristics, not tuned.",
+      "properties": {
+        "silence_dbfs": {
+          "default": -45.0,
+          "description": "Frame RMS below this counts as silence",
+          "title": "Silence Dbfs",
+          "type": "number"
+        },
+        "clip_ratio_max": {
+          "default": 0.001,
+          "description": "Share of samples at |x|>=0.999 -> 'clipping'",
+          "minimum": 0,
+          "title": "Clip Ratio Max",
+          "type": "number"
+        },
+        "max_gap_s": {
+          "default": 1.5,
+          "description": "Longest internal silence -> 'long_gap'",
+          "exclusiveMinimum": 0,
+          "title": "Max Gap S",
+          "type": "number"
+        },
+        "tail_dbfs": {
+          "default": -30.0,
+          "description": "Last 50 ms louder than this, with no trailing silence -> 'truncated'",
+          "title": "Tail Dbfs",
+          "type": "number"
+        },
+        "min_chars_per_s": {
+          "default": 2.0,
+          "description": "Speech rate below this -> 'too_slow'",
+          "minimum": 0,
+          "title": "Min Chars Per S",
+          "type": "number"
+        },
+        "max_chars_per_s": {
+          "default": 8.0,
+          "description": "Speech rate above this -> 'too_fast'",
+          "exclusiveMinimum": 0,
+          "title": "Max Chars Per S",
+          "type": "number"
+        }
+      },
+      "title": "SignalSettings",
       "type": "object"
     },
     "SilenceSettings": {
@@ -171,6 +348,37 @@
         "candidates": 3,
         "narrator_audition_text": "夜幕低垂，城市的喧囂逐漸褪去。街角的路燈投下昏黃的光暈，照亮了被雨水打濕的石板路。遠處傳來幾聲犬吠，隨後一切又歸於沉寂。在這樣的夜裡，總有些不為人知的故事，悄悄地在某個角落上演著。",
         "dialogue_audition_text": "這是一段語音測試。今天天氣真不錯，你覺得呢？我想說的是，無論發生什麼事，我們都要堅持下去！畢竟，生活總是充滿了各種各樣的可能性。"
+      }
+    },
+    "qa": {
+      "$ref": "#/$defs/QASettings",
+      "default": {
+        "enabled": true,
+        "device": "cpu",
+        "asr_model": "paraformer-zh",
+        "speaker_model": "cam++",
+        "model_hub": "hf",
+        "max_attempts": 3,
+        "report_worst": 10,
+        "thresholds": {
+          "cer_max": 0.2,
+          "fail_flags": [
+            "truncated",
+            "clipping",
+            "no_speech",
+            "long_gap"
+          ],
+          "speaker_sim_min": 0.8,
+          "speaker_sim_min_duration_s": 2.0
+        },
+        "signal": {
+          "clip_ratio_max": 0.001,
+          "max_chars_per_s": 8.0,
+          "max_gap_s": 1.5,
+          "min_chars_per_s": 2.0,
+          "silence_dbfs": -45.0,
+          "tail_dbfs": -30.0
+        }
       }
     }
   },

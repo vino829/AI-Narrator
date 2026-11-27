@@ -1,6 +1,6 @@
 """`narrator` command-line interface.
 
-Subcommands: init, generate, migrate, mark-paragraphs, seed, test, schema.
+Subcommands: init, generate, qa, check-seeds, migrate, mark-paragraphs, seed, test, schema.
 Projects live under the configured workspace (default ./workspace).
 """
 
@@ -93,6 +93,70 @@ def cmd_init(args, config: Config) -> None:
     print("  voices/   - character seed audio + voices.json")
 
 
+def map_to_current(old_entries: list[dict], segments: list[dict]) -> dict[int, int | None]:
+    """Map old manifest entries (by 1-based index) to 0-based indices of the current input.
+
+    Matched by (role, text) and occurrence: the k-th old entry with a given
+    line maps to the k-th current segment with that line. Lines that were
+    edited or deleted map to None. Unchanged input maps every index to itself.
+    """
+    positions: dict[tuple[str, str], list[int]] = {}
+    for i, seg in enumerate(segments):
+        positions.setdefault((seg["role"], seg["text"]), []).append(i)
+    seen: dict[tuple[str, str], int] = {}
+    mapping: dict[int, int | None] = {}
+    for e in old_entries:
+        line = (e["role"], e["text"])
+        k = seen.get(line, 0)
+        seen[line] = k + 1
+        found = positions.get(line, [])
+        mapping[e["index"]] = found[k] if k < len(found) else None
+    return mapping
+
+
+def regenerate_indices(args, config: Config, output_dir: Path, input_path: Path) -> set[int]:
+    """0-based indices of the current input from --regenerate (1-based numbers
+    of the current input) and --regenerate-worst K (worst by manifest metrics,
+    mapped onto the current input by content, so edits since the last run
+    cannot redirect the regeneration to the wrong line)."""
+    from . import manifest as mf
+    from .qa import badness
+    from .schemas import load_input
+
+    segments = load_input(input_path)["segments"]
+    picked = set()
+    for n in args.regenerate or []:
+        if not 1 <= n <= len(segments):
+            raise CLIError(f"--regenerate {n}: the chapter has {len(segments)} segments")
+        picked.add(n - 1)
+    if args.regenerate_worst:
+        man = mf.load_manifest(output_dir)
+        entries = (man or {}).get("segments", [])
+        scored = [e for e in entries if e.get("status") == "ok" and e.get("metrics")]
+        if not scored:
+            raise CLIError(
+                f"--regenerate-worst needs QA metrics in {output_dir / mf.MANIFEST_NAME}; "
+                "run `narrator qa ... --update-manifest` or generate with QA first"
+            )
+        mapping = map_to_current(entries, segments)
+        worst = sorted(scored, key=lambda e: badness(e["metrics"], config.qa.thresholds), reverse=True)
+        for e in worst[: args.regenerate_worst]:
+            cur = mapping.get(e["index"])
+            if cur is None:
+                log.warning("Worst segment #%03d is no longer in the input (edited or deleted); skipped", e["index"])
+            else:
+                if cur != e["index"] - 1:
+                    log.info("Worst segment #%03d is now #%03d (input changed)", e["index"], cur + 1)
+                picked.add(cur)
+    return picked
+
+
+def make_evaluator(config: Config):
+    from .qa import Evaluator
+
+    return Evaluator(config.qa)
+
+
 def cmd_generate(args, config: Config) -> None:
     from . import pipeline
 
@@ -101,12 +165,24 @@ def cmd_generate(args, config: Config) -> None:
     for ch in chapters:
         if not (proj / "input" / ch).is_file():
             raise CLIError(f"chapter not found: {proj / 'input' / ch}")
+    selective = bool(args.regenerate or args.regenerate_worst)
+    if selective and len(chapters) != 1:
+        raise CLIError("--regenerate / --regenerate-worst work on exactly one chapter")
+    regen = {}
+    for ch in chapters:
+        paths = chapter_paths(proj, ch)
+        regen[ch] = regenerate_indices(args, config, paths["output_dir"], paths["input_path"]) if selective else set()
+    if selective:
+        log.info("Regenerating segment(s): %s", ", ".join(f"#{i + 1:03d}" for i in sorted(regen[chapters[0]])))
+    use_qa = config.qa.enabled if args.qa is None else args.qa
 
     if args.dry_run:
         for ch in chapters:
             print(f"== {ch} ==")
             try:
-                p = pipeline.preview(**chapter_paths(proj, ch), config=config, force=args.force, seed=args.seed)
+                p = pipeline.preview(
+                    **chapter_paths(proj, ch), config=config, force=args.force, seed=args.seed, regenerate=regen[ch]
+                )
             except pipeline.LegacySegmentsError as e:
                 raise CLIError(str(e)) from None
             print(pipeline.format_preview(p))
@@ -115,6 +191,7 @@ def cmd_generate(args, config: Config) -> None:
     from .model import load_model
 
     model = load_model(str(config.model.path), config.model.load_denoiser)  # loaded once for all chapters
+    evaluator = make_evaluator(config) if use_qa else None  # QA models load lazily, on CPU by default
     summary = []
     for ch in chapters:
         log.info("== Chapter %s ==", ch)
@@ -126,6 +203,8 @@ def cmd_generate(args, config: Config) -> None:
                 force=args.force,
                 output_format=args.format,
                 seed=args.seed,
+                regenerate=regen[ch],
+                qa=evaluator,
             )
         except pipeline.LegacySegmentsError as e:
             raise CLIError(str(e)) from None
@@ -207,6 +286,37 @@ def cmd_test(args, config: Config) -> None:
     print(f"Saved: {output_path} ({duration:.1f}s audio, {elapsed:.1f}s gen, RTF={elapsed / duration:.2f})")
 
 
+def cmd_qa(args, config: Config) -> None:
+    from .qa.runner import evaluate_chapter
+
+    proj = project_dir(config, args.project)
+    for ch in chapter_files(proj, args.chapter, args.all):
+        paths = chapter_paths(proj, ch)
+        try:
+            res = evaluate_chapter(
+                **paths,
+                config=config,
+                evaluator=make_evaluator(config),
+                update_manifest=args.update_manifest,
+                reuse_metrics=args.reuse_metrics,
+            )
+        except ValueError as e:
+            raise CLIError(str(e)) from None
+        t = res["timing"]
+        print(f"== {ch} ==")
+        print(f"評估 {t['evaluated']} 段：{t['qa_time_s']:.1f} s（模型載入 {t['load_time_s']:.1f} s）")
+        print(f"報告：{res['report_path']}")
+        print(f"CSV ：{res['csv_path']}")
+        print("manifest 已更新 metrics" if args.update_manifest else "manifest 未修改（加 --update-manifest 寫入）")
+
+
+def cmd_check_seeds(args, config: Config) -> None:
+    from .qa.runner import check_seeds, format_seed_check
+
+    proj = project_dir(config, args.project)
+    print(format_seed_check(check_seeds(proj / "voices" / "voices.json", make_evaluator(config))))
+
+
 def cmd_schema(args, config: Config) -> None:
     from .schemas import write_json_schemas
 
@@ -247,6 +357,24 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Use this seed for every segment (default: per-segment seed derived from content)",
     )
+    qa_group = p_gen.add_mutually_exclusive_group()
+    qa_group.add_argument(
+        "--qa", dest="qa", action="store_true", default=None, help="Run QA (default: config qa.enabled)"
+    )
+    qa_group.add_argument("--no-qa", dest="qa", action="store_false", help="Disable QA even if enabled in config")
+    p_gen.add_argument(
+        "--regenerate",
+        type=int,
+        nargs="+",
+        metavar="N",
+        help="Regenerate these segments (1-based numbers) with a new seed; others untouched",
+    )
+    p_gen.add_argument(
+        "--regenerate-worst",
+        type=int,
+        metavar="K",
+        help="Regenerate the K worst segments by QA metrics in the manifest",
+    )
     p_gen.add_argument(
         "--dry-run", action="store_true", help="Show what would be reused / generated without loading the model"
     )
@@ -285,6 +413,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_test.add_argument("-r", "--reference", default=None, help="Reference audio path for cloning")
     p_test.add_argument("-o", "--output", default=None, help="Output file path (default: test.wav)")
     p_test.set_defaults(func=cmd_test)
+
+    p_qa = sub.add_parser("qa", help="Score generated segments (CER, speaker similarity, signal checks)")
+    p_qa.add_argument("-p", "--project", required=True, help="Project name in the workspace")
+    qa_chap = p_qa.add_mutually_exclusive_group(required=True)
+    qa_chap.add_argument("-c", "--chapter", nargs="+", help="Chapter JSON file name(s)")
+    qa_chap.add_argument("--all", action="store_true", help="Every input/*.json of the project")
+    p_qa.add_argument("--update-manifest", action="store_true", help="Write metrics into manifest.json")
+    p_qa.add_argument("--reuse-metrics", action="store_true", help="Keep metrics already in the manifest")
+    p_qa.set_defaults(func=cmd_qa)
+
+    p_cs = sub.add_parser("check-seeds", help="Transcribe seed audio and compare with prompt_text")
+    p_cs.add_argument("-p", "--project", required=True, help="Project name in the workspace")
+    p_cs.set_defaults(func=cmd_check_seeds)
 
     p_schema = sub.add_parser("schema", help="Export JSON Schemas of config / chapter / voices files")
     p_schema.add_argument("-o", "--output", default="docs/schemas", help="Output directory (default: docs/schemas)")

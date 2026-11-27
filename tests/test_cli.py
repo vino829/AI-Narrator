@@ -71,6 +71,12 @@ def workspace(tmp_workspace, tmp_path_factory):
     return ws
 
 
+@pytest.fixture(autouse=True)
+def no_qa_models(monkeypatch):
+    """QA is on by default; CLI tests must not load the real ASR/speaker models."""
+    monkeypatch.setattr("ai_narrator.cli.make_evaluator", lambda config: None)
+
+
 def cli(ws, *argv):
     main(["--workspace", str(ws), *argv])
 
@@ -122,3 +128,49 @@ class TestCommands:
             "config.schema.json",
             "voices.schema.json",
         ]
+
+
+class TestQACommands:
+    def parse(self, *argv):
+        return build_parser().parse_args(list(argv))
+
+    def test_qa_flags(self):
+        assert self.parse("generate", "-p", "x", "-c", "a.json").qa is None
+        assert self.parse("generate", "-p", "x", "-c", "a.json", "--qa").qa is True
+        assert self.parse("generate", "-p", "x", "-c", "a.json", "--no-qa").qa is False
+        args = self.parse("generate", "-p", "x", "-c", "a.json", "--regenerate", "3", "17", "--regenerate-worst", "5")
+        assert args.regenerate == [3, 17] and args.regenerate_worst == 5
+        args = self.parse("qa", "-p", "x", "--all", "--update-manifest")
+        assert args.command == "qa" and args.all and args.update_manifest and not args.reuse_metrics
+        assert self.parse("check-seeds", "-p", "x").command == "check-seeds"
+
+    def test_regenerate_needs_single_chapter(self, workspace, capsys):
+        shutil.copy(workspace / "demo" / "input" / "test_input.json", workspace / "demo" / "input" / "ch02.json")
+        with pytest.raises(SystemExit):
+            cli(workspace, "generate", "-p", "demo", "--all", "--regenerate", "1", "--dry-run")
+        assert "exactly one chapter" in capsys.readouterr().err
+
+    def test_regenerate_worst_without_metrics(self, workspace, fake_model, capsys):
+        with patch("ai_narrator.model.load_model", return_value=fake_model):
+            cli(workspace, "generate", "-p", "demo", "-c", "test_input.json")
+        with pytest.raises(SystemExit):
+            cli(workspace, "generate", "-p", "demo", "-c", "test_input.json", "--regenerate-worst", "2", "--dry-run")
+        assert "needs QA metrics" in capsys.readouterr().err
+
+    def test_regenerate_dry_run_lists_selected(self, workspace, fake_model, capsys):
+        import json
+
+        with patch("ai_narrator.model.load_model", return_value=fake_model):
+            cli(workspace, "generate", "-p", "demo", "-c", "test_input.json")
+        man_path = workspace / "demo" / "output" / "test_input" / "manifest.json"
+        man = json.loads(man_path.read_text(encoding="utf-8"))
+        for e, c in zip([e for e in man["segments"] if e["status"] == "ok"], [0.0, 0.4, 0.1, 0.0], strict=True):
+            e["metrics"] = {"cer": c, "speaker_sim": 0.9, "flags": []}
+        man_path.write_text(json.dumps(man, ensure_ascii=False), encoding="utf-8")
+        capsys.readouterr()
+
+        cli(workspace, "generate", "-p", "demo", "-c", "test_input.json", "--regenerate-worst", "2", "--dry-run")
+        out = capsys.readouterr().out
+        assert "需生成: #002, #003" in out
+        cli(workspace, "generate", "-p", "demo", "-c", "test_input.json", "--regenerate", "5", "--dry-run")
+        assert "需生成: #005" in capsys.readouterr().out

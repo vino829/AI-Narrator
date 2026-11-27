@@ -67,6 +67,58 @@ class SeedSettings(_Section):
     dialogue_audition_text: str = DEFAULT_DIALOGUE_AUDITION
 
 
+class SignalSettings(_Section):
+    """Model-free audio checks. Each check adds a flag; flags gate only if
+    listed in qa.thresholds.fail_flags. Defaults are heuristics, not tuned."""
+
+    silence_dbfs: float = Field(default=-45.0, description="Frame RMS below this counts as silence")
+    clip_ratio_max: float = Field(default=0.001, ge=0, description="Share of samples at |x|>=0.999 -> 'clipping'")
+    max_gap_s: float = Field(default=1.5, gt=0, description="Longest internal silence -> 'long_gap'")
+    tail_dbfs: float = Field(
+        default=-30.0, description="Last 50 ms louder than this, with no trailing silence -> 'truncated'"
+    )
+    min_chars_per_s: float = Field(default=2.0, ge=0, description="Speech rate below this -> 'too_slow'")
+    max_chars_per_s: float = Field(default=8.0, gt=0, description="Speech rate above this -> 'too_fast'")
+
+
+class QAThresholds(_Section):
+    """Gate. A null threshold is measured but never fails a segment.
+
+    Defaults chosen by the developer from the ch01 distribution report
+    (2026-11-27, 282 segments): CER > 0.2 -> 11 segments (3.9%); speaker_sim
+    < 0.8 among segments >= 2 s -> 4 segments. Re-check with `narrator qa`
+    when the TTS model or voices change.
+    """
+
+    cer_max: float | None = Field(default=0.2, ge=0)
+    speaker_sim_min: float | None = Field(default=0.8, ge=-1, le=1)
+    speaker_sim_min_duration_s: float = Field(
+        default=2.0,
+        ge=0,
+        description="speaker_sim_min applies only to segments at least this long (embeddings of short clips are noisy)",
+    )
+    fail_flags: list[str] = Field(
+        default_factory=lambda: ["truncated", "clipping", "no_speech", "long_gap"],
+        description="Signal flags that fail a segment",
+    )
+
+
+class QASettings(_Section):
+    """Automatic quality checks (docs/reference/qa_metrics.md)."""
+
+    enabled: bool = Field(default=True, description="Run QA during `narrator generate` (--no-qa to skip)")
+    device: str = Field(default="cpu", description="Device for the ASR / speaker models; cpu keeps the GPU for TTS")
+    asr_model: str = "paraformer-zh"
+    speaker_model: str = "cam++"
+    model_hub: Literal["hf", "ms"] = Field(default="hf", description="Where funasr downloads models from")
+    max_attempts: int = Field(
+        default=3, ge=1, description="Generations per segment incl. the first; >1 retries failures"
+    )
+    report_worst: int = Field(default=10, ge=0, description="Worst segments listed in qa_report.md")
+    thresholds: QAThresholds = QAThresholds()
+    signal: SignalSettings = SignalSettings()
+
+
 class Config(_Section):
     workspace: Path = Field(default="workspace", validate_default=True, description="Directory holding the projects")
     model: ModelSettings = ModelSettings()
@@ -74,6 +126,7 @@ class Config(_Section):
     silence: SilenceSettings = SilenceSettings()
     output: OutputSettings = OutputSettings()
     seed: SeedSettings = SeedSettings()
+    qa: QASettings = QASettings()
 
     def resolved(self, base_dir: Path) -> "Config":
         """Copy with relative paths made absolute against `base_dir`."""
