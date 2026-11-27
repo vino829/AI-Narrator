@@ -17,7 +17,8 @@ SAMPLE_RATE = 48000
 # A non-existent model path gives the fixed fingerprint "unknown".
 TEST_CONFIG = Config(
     model=ModelSettings(path="no-such-model"),  # pyright: ignore[reportArgumentType]
-    generation=GenerationSettings(clone_mode="controllable"),
+    # Original script: tests compare prompts to the (Traditional) fixture text.
+    generation=GenerationSettings(clone_mode="controllable", text_script="original"),
 )
 
 

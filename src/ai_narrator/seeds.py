@@ -15,6 +15,7 @@ import soundfile as sf
 
 from .config import Config
 from .model import model_sample_rate
+from .textnorm import to_model_script
 
 log = logging.getLogger(__name__)
 
@@ -74,7 +75,7 @@ def generate_candidates(
     for role, profile in todo:
         desc = profile.get("description", "")
         body = audition_text(role, profile, config)
-        prompt = f"({desc}){body}" if desc else body
+        prompt = to_model_script(f"({desc}){body}" if desc else body, config.generation.text_script)
         log.info("--- Role: %s --- description: %s", role, desc)
 
         for i in range(num_candidates):

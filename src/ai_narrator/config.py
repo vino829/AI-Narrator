@@ -40,6 +40,12 @@ class GenerationSettings(_Section):
     cfg_value: float = 2.0
     inference_timesteps: int = Field(default=10, ge=1)
     clone_mode: Literal["controllable", "ultimate"] = "ultimate"
+    text_script: Literal["simplified", "original"] = Field(
+        default="simplified",
+        description="Script of the text sent to the model: 'simplified' converts Traditional (Taiwan) "
+        "to Simplified with OpenCC tw2s (VoxCPM2 misreads some Traditional characters); "
+        "'original' sends the input text unchanged",
+    )
 
 
 class SilenceSettings(_Section):

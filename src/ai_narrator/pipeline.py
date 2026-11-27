@@ -29,6 +29,7 @@ from . import manifest as mf
 from .config import Config
 from .model import load_model, model_sample_rate, set_seed
 from .schemas import load_input, load_voices
+from .textnorm import apply_lexicon, load_lexicon, to_model_script
 
 if TYPE_CHECKING:
     from .qa import Evaluator
@@ -73,17 +74,35 @@ def build_text(segment: dict, voice: dict | None, clone_mode: str = "controllabl
     return text
 
 
-def build_generate_kwargs(segment: dict, voice: dict | None, config: Config) -> dict:
+def spoken_text(segment: dict, lexicon: dict[str, str] | None = None) -> str:
+    """The segment text with pronunciation overrides applied (before script
+    conversion): what the model is asked to say.
+
+    QA does not score against this but against the written text: ASR
+    transcribes a homophone substitution back into the real word (柏油 read
+    as bó is still written 柏油), so scoring the substitute (博油) would count
+    false errors. Measured on ch01: ASR wrote 柏油 in all 4 lexicon segments."""
+    return apply_lexicon(segment["text"], lexicon)
+
+
+def build_generate_kwargs(
+    segment: dict, voice: dict | None, config: Config, lexicon: dict[str, str] | None = None
+) -> dict:
     """Build the exact keyword arguments passed to model.generate().
 
     These kwargs (with audio paths replaced by content hashes) are also the
     input of the segment cache key, so anything that changes the output must
-    appear here.
+    appear here. Text goes through the lexicon and the model script
+    (textnorm.py); the input JSON itself is never modified.
     """
     gen = config.generation
-    prompt = build_text(segment, voice, clone_mode=gen.clone_mode)
+    script = gen.text_script
+    seg = {**segment, "text": spoken_text(segment, lexicon)}
+    prompt = to_model_script(build_text(seg, voice, clone_mode=gen.clone_mode), script)
     seed_audio = voice.get("seed_audio") if voice else None
     prompt_text = voice.get("prompt_text") if voice else None
+    if prompt_text:
+        prompt_text = to_model_script(prompt_text, script)
     cfg = gen.cfg_value
     if voice and voice.get("cfg_value") is not None:
         cfg = voice["cfg_value"]
@@ -104,9 +123,16 @@ def build_generate_kwargs(segment: dict, voice: dict | None, config: Config) -> 
     return kwargs
 
 
-def generate_segment(model, segment: dict, voice: dict | None, config: Config, seed: int | None = None) -> np.ndarray:
+def generate_segment(
+    model,
+    segment: dict,
+    voice: dict | None,
+    config: Config,
+    seed: int | None = None,
+    lexicon: dict[str, str] | None = None,
+) -> np.ndarray:
     """Generate audio for a single segment."""
-    kwargs = build_generate_kwargs(segment, voice, config)
+    kwargs = build_generate_kwargs(segment, voice, config, lexicon)
     if seed is not None:
         set_seed(seed)
     return model.generate(**kwargs)
@@ -211,7 +237,12 @@ class PlanItem:
 
 
 def plan_segments(
-    segments: list[dict], voices: dict, config: Config, model_id: str, seed: int | None = None
+    segments: list[dict],
+    voices: dict,
+    config: Config,
+    model_id: str,
+    seed: int | None = None,
+    lexicon: dict[str, str] | None = None,
 ) -> list[PlanItem | None]:
     """Cache key and seed per segment; None for empty text."""
     plan: list[PlanItem | None] = []
@@ -224,7 +255,7 @@ def plan_segments(
             log.warning("Role '%s' not in voices.json, using text-only generation", seg["role"])
         item = PlanItem(voice=voice, key=None, seed=seed)
         try:
-            item.key = mf.segment_key(build_generate_kwargs(seg, voice, config), model_id, seed)
+            item.key = mf.segment_key(build_generate_kwargs(seg, voice, config, lexicon), model_id, seed)
             if seed is None:
                 item.seed = mf.derive_seed(item.key)
         except OSError as e:  # e.g. seed audio file missing
@@ -353,7 +384,9 @@ def preview(
     existing = mf.load_manifest(output_dir)
     _check_legacy(existing, segments_dir, force)
 
-    plan = plan_segments(data["segments"], voices, config, mf.model_fingerprint(config.model.path), seed)
+    lexicon = load_lexicon(Path(voices_path).parent.parent)
+    model_id = mf.model_fingerprint(config.model.path)
+    plan = plan_segments(data["segments"], voices, config, model_id, seed, lexicon)
     old = existing["segments"] if existing else []
     match = match_cache(plan, old, segments_dir, config.output.sample_rate, force, regenerate)
     reuse, generate, errors = [], [], []
@@ -492,7 +525,10 @@ def synthesize(
     model_id = mf.model_fingerprint(config.model.path)
 
     # 1-2. plan and cache
-    plan = plan_segments(segments, voices, config, model_id, seed)
+    lexicon = load_lexicon(Path(voices_path).parent.parent)  # <project>/lexicon.json
+    if lexicon:
+        log.info("Pronunciation lexicon: %d entries", len(lexicon))
+    plan = plan_segments(segments, voices, config, model_id, seed, lexicon)
     old_entries = existing["segments"] if existing else []
     match = match_cache(plan, old_entries, segments_dir, sample_rate, force, regenerate)
     _stage_cached(match, old_entries, segments_dir)
@@ -568,6 +604,7 @@ def synthesize(
                 first_attempt=_next_attempt(entry.get("attempts")) if i in regenerate else 0,
                 prior=prior,
                 label=f"{idx}/{total:03d} [{role}]",
+                lexicon=lexicon,
             )
             previous = list(entry.get("attempts") or [])
             if prior is not None and not previous:
@@ -688,6 +725,7 @@ def _generate_takes(
     first_attempt: int = 0,
     prior: tuple[np.ndarray, dict] | None = None,
     label: str = "",
+    lexicon: dict[str, str] | None = None,
 ) -> tuple[np.ndarray | None, list[dict]]:
     """Generate up to qa.max_attempts takes (1 without QA) and pick the best.
 
@@ -712,7 +750,8 @@ def _generate_takes(
         log.info("Segment %s seed=%d%s: %s", label, seed, note, seg["text"].strip()[:40])
         t0 = time.time()
         try:
-            wav = np.asarray(generate_segment(model, seg, item.voice, config, seed=seed), dtype=np.float32)
+            raw = generate_segment(model, seg, item.voice, config, seed=seed, lexicon=lexicon)
+            wav = np.asarray(raw, dtype=np.float32)
         except Exception as e:
             log.error("Segment %s generation failed:", label, exc_info=True)
             item.error = f"{type(e).__name__}: {e}"

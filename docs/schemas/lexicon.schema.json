@@ -1,0 +1,8 @@
+{
+  "additionalProperties": {
+    "type": "string"
+  },
+  "description": "<project>/lexicon.json: {\"written\": \"spoken\"} pronunciation overrides for the\nTTS input only, e.g. {\"柏油\": \"博油\"}. The input JSON and QA reports keep the\nwritten text; CER is scored against the spoken text.",
+  "title": "Lexicon",
+  "type": "object"
+}

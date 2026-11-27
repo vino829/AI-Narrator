@@ -21,7 +21,7 @@ from .text import cer, normalize
 
 log = logging.getLogger(__name__)
 
-QA_VERSION = 1
+QA_VERSION = 2  # 2: CER reference is the written text even when a lexicon is used
 
 
 def failures(metrics: dict | None, thresholds: QAThresholds) -> list[str]:

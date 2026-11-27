@@ -52,6 +52,12 @@ class Voices(RootModel[dict[str, VoiceProfile]]):
     pass
 
 
+class Lexicon(RootModel[dict[str, str]]):
+    """<project>/lexicon.json: {"written": "spoken"} pronunciation overrides for the
+    TTS input only, e.g. {"柏油": "博油"}. The input JSON and QA reports keep the
+    written text; CER is scored against the spoken text."""
+
+
 def _format_errors(err: ValidationError, what: str) -> str:
     lines = []
     for e in err.errors():
@@ -121,6 +127,7 @@ def json_schemas() -> dict[str, dict]:
         "config.schema.json": Config.model_json_schema(),
         "chapter.schema.json": Chapter.model_json_schema(),
         "voices.schema.json": Voices.model_json_schema(),
+        "lexicon.schema.json": Lexicon.model_json_schema(),
     }
 
 

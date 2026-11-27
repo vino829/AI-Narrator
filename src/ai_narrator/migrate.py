@@ -24,6 +24,7 @@ from . import manifest as mf
 from .config import Config
 from .pipeline import build_generate_kwargs, seg_filename
 from .schemas import load_input, load_voices
+from .textnorm import load_lexicon
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +49,7 @@ def migrate_legacy(
 
     data = load_input(input_path)
     voices = load_voices(voices_path)
+    lexicon = load_lexicon(Path(voices_path).parent.parent)
     # The model is not loaded here (8 GB VRAM); VoxCPM2 outputs at the
     # configured 48 kHz, and synthesize() re-checks against the real model.
     sample_rate = config.output.sample_rate
@@ -65,7 +67,8 @@ def migrate_legacy(
             continue
 
         try:
-            key = mf.segment_key(build_generate_kwargs(seg, voices.get(seg["role"]), config), model_id)
+            kwargs = build_generate_kwargs(seg, voices.get(seg["role"]), config, lexicon)
+            key = mf.segment_key(kwargs, model_id)
         except OSError as e:
             key, reason = None, f"cannot compute key: {e}"
         else:

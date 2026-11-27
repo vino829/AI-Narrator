@@ -126,6 +126,7 @@ class TestCommands:
         assert sorted(p.name for p in (tmp_path / "schemas").iterdir()) == [
             "chapter.schema.json",
             "config.schema.json",
+            "lexicon.schema.json",
             "voices.schema.json",
         ]
 

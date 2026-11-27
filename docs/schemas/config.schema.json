@@ -22,6 +22,16 @@
           ],
           "title": "Clone Mode",
           "type": "string"
+        },
+        "text_script": {
+          "default": "simplified",
+          "description": "Script of the text sent to the model: 'simplified' converts Traditional (Taiwan) to Simplified with OpenCC tw2s (VoxCPM2 misreads some Traditional characters); 'original' sends the input text unchanged",
+          "enum": [
+            "simplified",
+            "original"
+          ],
+          "title": "Text Script",
+          "type": "string"
         }
       },
       "title": "GenerationSettings",
@@ -323,7 +333,8 @@
       "default": {
         "cfg_value": 2.0,
         "inference_timesteps": 10,
-        "clone_mode": "ultimate"
+        "clone_mode": "ultimate",
+        "text_script": "simplified"
       }
     },
     "silence": {

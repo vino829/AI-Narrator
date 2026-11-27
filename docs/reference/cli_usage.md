@@ -312,6 +312,7 @@ generation:
   cfg_value: 2.0               # CFG 值，越高越貼合 reference
   inference_timesteps: 10      # 擴散步數，越多品質越好但越慢
   clone_mode: ultimate         # controllable / ultimate
+  text_script: simplified      # 送進模型前繁轉簡（OpenCC tw2s）；original = 原文照送（見 conversion_rules.md）
 
 silence:                       # 段落間靜音時長（毫秒）
   same_role: 300               # 同角色連續句
@@ -375,6 +376,16 @@ seed:                          # narrator seed（可省略）
 停頓規則的完整說明見 `conversion_rules.md`。未知欄位（例如拼錯的 `pargraph_end`）會在載入時報錯。完整 schema：`docs/schemas/chapter.schema.json`。
 
 ---
+
+## 發音覆寫（`lexicon.json`，可選）
+
+放在作品資料夾根目錄（與 `input/`、`voices/` 同層）：
+
+```json
+{ "柏油": "博油" }
+```
+
+只影響送給模型的文字，輸入 JSON 不變；改了會讓受影響的段落重生（cache key 包含實際送出的文字）。Schema：`docs/schemas/lexicon.schema.json`。
 
 ## 輸出結構
 

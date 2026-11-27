@@ -266,7 +266,11 @@ def cmd_test(args, config: Config) -> None:
     from .model import load_model, model_sample_rate
 
     model = load_model(str(config.model.path), config.model.load_denoiser)
-    text = f"({args.voice_desc}){args.text}" if args.voice_desc else args.text
+    from .textnorm import to_model_script
+
+    text = to_model_script(
+        f"({args.voice_desc}){args.text}" if args.voice_desc else args.text, config.generation.text_script
+    )
     kwargs = {
         "text": text,
         "cfg_value": config.generation.cfg_value,

@@ -11,7 +11,7 @@ import soundfile as sf
 from ai_narrator import manifest as mf
 from ai_narrator.config import Config, GenerationSettings, ModelSettings, QASettings, QAThresholds, SignalSettings
 from ai_narrator.pipeline import synthesize
-from ai_narrator.qa import Evaluator, badness, failures
+from ai_narrator.qa import QA_VERSION, Evaluator, badness, failures
 from ai_narrator.qa.report import build_report
 from ai_narrator.qa.runner import check_seeds, evaluate_chapter
 from ai_narrator.qa.signals import signal_metrics
@@ -242,7 +242,7 @@ class TestPipelineQA:
         h.model.generate.reset_mock()
         man = run(tmp_workspace, h)
         assert h.model.generate.call_count == 0
-        assert all(e["metrics"].get("qa_version") == 1 for e in entries(man))
+        assert all(e["metrics"].get("qa_version") == QA_VERSION for e in entries(man))
 
     def test_regenerate_without_qa_uses_next_attempt_seed(self, tmp_workspace):
         h = Harness()
@@ -352,3 +352,17 @@ def test_normalize_taiwan_variants_match_asr_output():
     """Regression: t2s left 著 unconverted; Paraformer writes 着."""
     assert normalize("走著，穿著") == normalize("走着穿着")
     assert normalize("計程車") == normalize("计程车")  # no phrase substitution (tw2sp would give 出租车)
+
+
+def test_cer_reference_is_written_text_even_with_lexicon(tmp_workspace):
+    """ASR writes the real word for a homophone substitution, so CER is scored
+    against the written text; the model still receives the substitute."""
+    (tmp_workspace / "lexicon.json").write_text(json.dumps({"旁白": "旁拜"}, ensure_ascii=False), encoding="utf-8")
+    h = Harness()
+    h.asr.transcribe.side_effect = lambda wav, sr: h.last_text.replace("旁拜", "旁白")  # ASR "corrects" it
+    man = run(tmp_workspace, h)
+    narr = [e for e in entries(man) if e["role"] == "narrator"]
+    assert narr and all(e["metrics"]["cer"] == 0.0 for e in narr)
+    prompts = [c.kwargs["text"] for c in h.model.generate.call_args_list]
+    assert any("旁拜" in t for t in prompts)  # the model got the substitute
+    assert narr[0]["text"] == "旁白第一句。"
