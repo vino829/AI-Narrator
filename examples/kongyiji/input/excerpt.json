@@ -1,0 +1,16 @@
+{
+  "title": "孔乙己",
+  "chapter": "節選",
+  "segments": [
+    {"role": "酒客", "text": "孔乙己，你臉上又添上新傷疤了！", "paragraph_end": false},
+    {"role": "narrator", "text": "他不回答，對櫃裡說：", "paragraph_end": false},
+    {"role": "孔乙己", "text": "溫兩碗酒，要一碟茴香豆。", "paragraph_end": false},
+    {"role": "narrator", "text": "便排出九文大錢。他們又故意的高聲嚷道：", "paragraph_end": false},
+    {"role": "酒客", "text": "你一定又偷了人家的東西了！", "paragraph_end": false},
+    {"role": "narrator", "text": "孔乙己睜大眼睛說：", "paragraph_end": false},
+    {"role": "孔乙己", "text": "你怎麼這樣憑空汙人清白……", "paragraph_end": false},
+    {"role": "酒客", "text": "什麼清白？我前天親眼見你偷了何家的書，弔著打。", "paragraph_end": false},
+    {"role": "narrator", "text": "孔乙己便漲紅了臉，額上的青筋條條綻出，爭辯道：", "paragraph_end": false},
+    {"role": "孔乙己", "text": "竊書不能算偷……竊書！……讀書人的事，能算偷麼？", "paragraph_end": false}
+  ]
+}

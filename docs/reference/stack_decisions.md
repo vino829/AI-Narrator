@@ -70,3 +70,11 @@
 - `opencc` 1.4.2（PyPI，Apache-2.0，有 win_amd64 與 manylinux cp312 wheel），使用 `tw2s`（台灣正體→簡體，字級）：實測 `t2s` 不會把「看著」的「著」轉成「着」，而 Paraformer 輸出「着」；`tw2sp` 會做詞彙替換（計程車→出租车），反而製造語音中不存在的差異。新增為核心依賴（CER 正規化在 CI 也要測）。
 
 來源：Seed-TTS-eval README（github.com/BytedanceSpeech/seed-tts-eval）、FireRedASR2S 技術報告（arXiv 2603.10420）、Qwen3-ASR 技術報告（arXiv 2601.21337）與 HF 模型卡、3D-Speaker repo、UTMOSv2 HF 模型卡、Audio Turing Test（arXiv 2505.11200）、facebook/audiobox-aesthetics 模型卡。
+
+## 2026-11-28（P5 公開準備與 demo）
+
+- **MP3 編碼**：用 libsndfile 1.2.2（soundfile 0.14 內建）直接寫 MP3（MPEG Layer III），不安裝 ffmpeg。10.3 分鐘的章節約 5.3 MB（約 69 kbps）。MP3 支援 `title`／`comment` 標籤，不支援 `software`。
+- **AI 生成標示**：只做 metadata 標示加頁面與 README 文字標示（開發者決定）；不加浮水印（AudioSeal 評估後未採用：需新依賴，且轉碼後的可偵測性要另外驗證）。不聲稱符合任何法規。
+- **Demo 頁面**：GitHub Pages，來源設為 `master` 分支的 `/docs` 資料夾。`docs/.nojekyll` 讓頁面照原樣發佈，頁面連到 GitHub 上的報告。
+- **Demo 文本**：魯迅《孔乙己》（1919），作者 1936 年過世；Wikisource 標示在中國大陸、台灣、美國皆屬公有領域（查證 2026-11-28）。
+- **git 歷史**：用 `git-filter-repo`（透過 `uvx` 執行，不加入專案依賴）把作者 email 改成 GitHub noreply、刪除路徑中的使用者名稱，並從所有 commit 移除內部工作筆記（不公開）。開發者決定。

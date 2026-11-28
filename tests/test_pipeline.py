@@ -215,3 +215,10 @@ class TestReviewRegressions:
         assert fake_model.generate.call_count == 1
         assert fake_model.generate.call_args.kwargs["text"].endswith("旁白第二句。")
         assert sf.info(str(tmp_workspace / "output" / "segments" / "003_narrator.wav")).frames > 0
+
+
+def test_missing_model_weights_give_clear_error(tmp_path):
+    from ai_narrator.model import load_model
+
+    with pytest.raises(FileNotFoundError, match="weights not found"):
+        load_model(str(tmp_path / "no-model"))

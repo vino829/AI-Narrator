@@ -3,6 +3,7 @@
 import logging
 import random
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -11,6 +12,12 @@ log = logging.getLogger(__name__)
 
 def load_model(model_path: str, load_denoiser: bool = False):
     """Load the VoxCPM2 model (requires the `tts` extra)."""
+    if not (Path(model_path) / "config.json").is_file():
+        # VoxCPM would treat a missing folder as a Hugging Face repo id and fail cryptically
+        raise FileNotFoundError(
+            f"VoxCPM2 weights not found at {model_path}. Run scripts/setup.ps1 (or scripts/setup.sh), "
+            "or download openbmb/VoxCPM2 there, or set model.path in config.yaml."
+        )
     try:
         from voxcpm import VoxCPM  # pyright: ignore[reportMissingImports]
     except ImportError as e:  # pragma: no cover - depends on the environment

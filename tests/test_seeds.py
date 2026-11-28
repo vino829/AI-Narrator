@@ -32,3 +32,14 @@ def test_generate_candidates_nothing_to_do(fake_model, tmp_workspace):
     voices_path.write_text(json.dumps(voices, ensure_ascii=False), encoding="utf-8")
     assert generate_candidates(fake_model, voices_path, tmp_workspace / "voices", TEST_CONFIG) == []
     assert fake_model.generate.call_count == 0
+
+
+def test_candidates_reproducible_with_seed(fake_model, tmp_workspace, monkeypatch):
+    seeds = []
+    monkeypatch.setattr("ai_narrator.seeds.set_seed", seeds.append)
+    voices_path = tmp_workspace / "voices" / "voices.json"
+    generate_candidates(fake_model, voices_path, tmp_workspace / "voices", TEST_CONFIG, num_candidates=3, seed=100)
+    assert seeds == [100, 101, 102]
+    seeds.clear()
+    generate_candidates(fake_model, voices_path, tmp_workspace / "voices", TEST_CONFIG, num_candidates=2)
+    assert seeds == []

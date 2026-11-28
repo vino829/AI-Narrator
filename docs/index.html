@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Narrator demo – 孔乙己</title>
+<style>
+body{font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;line-height:1.55;color:#222}
+h1{margin-bottom:.2rem} .sub{color:#555;margin-top:0} .note{background:#fff7e0;border-left:4px solid #e0a800;padding:.6rem .9rem}
+table{border-collapse:collapse;width:100%;font-size:.92rem;margin:.6rem 0 1.4rem} th,td{border:1px solid #ddd;padding:.35rem .5rem;vertical-align:top} th{background:#f4f4f4}
+.ab{display:flex;gap:1rem;flex-wrap:wrap} figure{margin:0;flex:1;min-width:260px} audio{width:100%}
+</style></head><body>
+<h1>AI Narrator</h1>
+<p class="sub">Multi-character Chinese audiobooks with VoxCPM2: voice cloning per character, an automatic QA gate, and reproducible experiments. <a href="https://github.com/vino829/AI-Narrator">Source on GitHub</a></p>
+<p class="note"><strong>All audio on this page is AI-generated</strong> (synthetic voices created with Voice Design; no real person's voice is cloned). Files carry an "AI-generated synthetic speech" metadata tag.</p>
+
+<h2>Full chapter: 孔乙己 (Lu Xun, 1919)</h2>
+<p>10.3 minutes, 80 segments, 4 voices (narrator, 孔乙己, the shopkeeper, the customers), generated end to end by <code>narrator generate</code> with the QA gate on.</p>
+<audio controls preload="none" src="audio/kongyiji_full.mp3" style="width:100%"></audio>
+<p><small>Text: 《孔乙己》 by Lu Xun, first published 1919, public domain (author died 1936); taken from <a href="https://zh.wikisource.org/wiki/%E5%AD%94%E4%B9%99%E5%B7%B1">Wikisource</a> (1938 edition), orthography modernised to Taiwan standard. Voices were chosen automatically (lowest ASR error on an audition text), not by ear.</small></p>
+
+<h2>Comparisons</h2>
+<h3>1. Traditional vs Simplified text sent to the model</h3>
+<p>VoxCPM2 is trained mostly on Simplified Chinese and misreads some Traditional characters. The input text stays Traditional; the pipeline converts it (OpenCC <code>tw2s</code>) just before synthesis. Same passage, same voices:</p>
+<div class="ab"><figure><figcaption>Traditional input</figcaption><audio controls preload="none" src="audio/ab_script_traditional.mp3"></audio></figure>
+<figure><figcaption>Simplified input (default)</figcaption><audio controls preload="none" src="audio/ab_script_simplified.mp3"></audio></figure></div>
+<table><tr><th>#</th><th>role</th><th>text</th><th>CER Traditional</th><th>CER Simplified</th></tr><tr><td>8</td><td>酒客</td><td>孔乙己，你臉上又添上新傷疤了！</td><td>0.077</td><td>0.000</td></tr><tr><td>9</td><td>narrator</td><td>他不回答，對櫃裡說：</td><td>0.125</td><td>0.000</td></tr><tr><td>10</td><td>孔乙己</td><td>溫兩碗酒，要一碟茴香豆。</td><td>0.000</td><td>0.000</td></tr><tr><td>11</td><td>narrator</td><td>便排出九文大錢。他們又故意的高聲嚷道：</td><td>0.118</td><td>0.059</td></tr><tr><td>12</td><td>酒客</td><td>你一定又偷了人家的東西了！</td><td>0.083</td><td>0.083</td></tr><tr><td>13</td><td>narrator</td><td>孔乙己睜大眼睛說：</td><td>0.000</td><td>0.000</td></tr><tr><td>14</td><td>孔乙己</td><td>你怎麼這樣憑空汙人清白……</td><td>0.091</td><td>0.091</td></tr><tr><td>15</td><td>酒客</td><td>什麼清白？我前天親眼見你偷了何家的書，弔著打。</td><td>0.050</td><td>0.000</td></tr><tr><td>16</td><td>narrator</td><td>孔乙己便漲紅了臉，額上的青筋條條綻出，爭辯道：</td><td>0.100</td><td>0.000</td></tr><tr><td>17</td><td>孔乙己</td><td>竊書不能算偷……竊書！……讀書人的事，能算偷麼？</td><td>0.176</td><td>0.059</td></tr></table>
+<h3>2. Before / after the QA gate</h3>
+<p>The QA gate scored every segment of the baseline run and regenerated the 6 segment(s) it changed below
+(new seed, kept only if the metrics improved). CER / speaker similarity per segment:</p>
+<div class="ab"><figure><figcaption>Before</figcaption><audio controls preload="none" src="audio/ab_qa_before.mp3"></audio></figure>
+<figure><figcaption>After</figcaption><audio controls preload="none" src="audio/ab_qa_after.mp3"></audio></figure></div>
+<table><tr><th>#</th><th>role</th><th>text</th><th>before</th><th>after</th></tr><tr><td>9</td><td>narrator</td><td>他不回答，對櫃裡說：</td><td>0.000 / 0.736</td><td>0.000 / 0.789</td></tr><tr><td>10</td><td>孔乙己</td><td>溫兩碗酒，要一碟茴香豆。</td><td>0.000 / 0.789</td><td>0.000 / 0.822</td></tr><tr><td>23</td><td>酒客</td><td>孔乙己，你當真認識字麼？</td><td>0.400 / 0.845</td><td>0.100 / 0.881</td></tr><tr><td>29</td><td>narrator</td><td>我略略點一點頭。他說，</td><td>0.000 / 0.783</td><td>0.000 / 0.861</td></tr><tr><td>39</td><td>孔乙己</td><td>不多了，我已經不多了。</td><td>0.000 / 0.766</td><td>0.000 / 0.817</td></tr><tr><td>77</td><td>narrator</td><td>到第二年的端午，又說：</td><td>0.000 / 0.799</td><td>0.000 / 0.849</td></tr></table>
+
+<h2>Results</h2>
+<table>
+<tr><th>This chapter (Paraformer-zh CER, CAM++ speaker similarity)</th><th>CER mean</th><th>segments with CER 0</th><th>speaker sim.</th></tr>
+<tr><td>Traditional input, no QA</td><td>0.057</td><td>39%</td><td>0.858</td></tr>
+<tr><td>Simplified input, no QA</td><td>0.031</td><td>52%</td><td>0.855</td></tr>
+<tr><td>Simplified input + QA gate</td><td>0.027</td><td>52%</td><td>0.859</td></tr>
+</table>
+<p>Controlled experiments (644 clips, <a href="https://github.com/vino829/AI-Narrator/blob/master/docs/notes/p4_findings.md">full report</a>):</p>
+<ul>
+<li>Voice Design gives a different speaker each run (pairwise similarity 0.38); cloning from one seed keeps it (0.95).</li>
+<li>Ultimate cloning beats controllable cloning on speaker similarity (0.910 vs 0.842) at equal CER.</li>
+<li>Simplified input lowers CER from 0.052 to 0.007 on sentences with ambiguous Traditional characters.</li>
+<li>Emotion prefixes such as (憤怒) have no reliable effect in cloning mode.</li>
+</ul>
+<p><small>Metrics are automatic: CER includes the ASR's own errors, and the speaker-similarity values (CAM++) are not comparable with published Seed-TTS-eval numbers. See the report's limitations.</small></p>
+
+<h2>Responsible use</h2>
+<p>Only voices created with Voice Design are used; the project does not clone real people. Upstream VoxCPM forbids using it for impersonation, fraud or disinformation and recommends marking AI-generated content; this project tags every file it writes and labels this page.</p>
+</body></html>

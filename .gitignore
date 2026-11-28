@@ -45,3 +45,7 @@ AGENTS.md
 CLAUDE.md
 docs/reference/progress.md
 docs/reference/roadmap.md
+
+# Demo build outputs (generated audio; the published MP3s live in docs/audio)
+examples/*/output/
+examples/*/voices/*_candidate_*.wav

@@ -241,6 +241,7 @@ narrator seed -p 作品名 --select -r 角色A
 | `--role` | `-r` | 指定角色名稱（可多個） | 全部缺少 seed_audio 的角色 |
 | `--candidates` | `-n` | 每個角色的候選數量 | `3`（config `seed.candidates`） |
 | `--select` | | 進入互動選擇模式 | `false` |
+| `--seed` | | 讓候選可重現：第 i 個候選用 seed N+i | 不固定 |
 
 **備註：** 指定 `-r` 時會無視 `seed_audio` 是否已存在，強制重新生成，方便對已有 seed 的角色重跑。
 
@@ -386,6 +387,10 @@ seed:                          # narrator seed（可省略）
 ```
 
 只影響送給模型的文字，輸入 JSON 不變；改了會讓受影響的段落重生（cache key 包含實際送出的文字）。Schema：`docs/schemas/lexicon.schema.json`。
+
+## AI 生成標示
+
+本工具寫出的每個音檔（分段、完整章節、種子候選、`narrator test`）都帶 metadata：`comment = AI-generated synthetic speech`；WAV 另有 `software = AI Narrator (VoxCPM2)`（libsndfile 會在後面附上自己的版本號）。這是揭露標示，不是浮水印：重新編碼或錄音就會消失。程式碼：`src/ai_narrator/audio_io.py`。
 
 ## 輸出結構
 

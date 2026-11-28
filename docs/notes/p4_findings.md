@@ -17,8 +17,8 @@ All voices and sentences are public. The three voices are created by Voice Desig
 | Phase 0 claim | Verdict | Evidence |
 |---|---|---|
 | Voice Design gives a different voice on every run | **Confirmed** | Same description, different seeds: mean speaker similarity 0.38. Different descriptions: 0.20. Cloning, same sentence: 0.95 |
-| Cloning keeps the voice | **Confirmed**, and ultimate cloning keeps it better | Similarity to seed 0.908 (ultimate) vs 0.825 (controllable), paired difference +0.083 [0.053, 0.119]; CER the same |
-| Emotion prefixes have almost no effect in controllable cloning | **Mostly confirmed** | Expressive prefixes move the target-emotion probability by 0.04–0.09, with 95% CIs touching or crossing 0. The only clear effect is 平靜 (calm) → neutral, +0.34 [0.20, 0.48] |
+| Cloning keeps the voice | **Confirmed**, and ultimate cloning keeps it better | Similarity to seed 0.910 (ultimate) vs 0.842 (controllable), same-seed paired difference +0.067 [0.051, 0.085]; CER the same |
+| Emotion prefixes have almost no effect in controllable cloning | **Mostly confirmed** | Expressive prefixes shift the target-emotion probability by only 0.04–0.09; for 開心 and 悲傷 the 95% CI excludes 0, for 憤怒 and 驚訝 it does not, and the classifier rarely picks the target (悲傷: 2% of clips). The only large effect is 平靜 (calm) → neutral, +0.34 [0.19, 0.48] |
 | cfg 1.5–2.5 makes no meaningful difference | **Confirmed** | Similarity 0.785 / 0.786 / 0.794; CER 0.006 / 0.002 / 0.002 |
 | Voice Design + emotion in the description "works but breaks identity" | **Not supported** | The classifier shows no consistent emotion shift (−0.04 to +0.07, 9 clips each); identity is already unstable without emotion |
 | Cloning RTF 5.44 | **Not reproduced; partly explained** | First call after loading RTF 2.84, then 1.1–1.3 in every mode. Exact 5.44 unresolved |
@@ -26,7 +26,7 @@ All voices and sentences are public. The three voices are created by Voice Desig
 
 New results:
 
-- **Traditional input hurts intelligibility (E4a).** Converting Traditional to Simplified before synthesis cuts CER from 0.052 to 0.008 (paired −0.044 [−0.059, −0.030]); 24 of 60 pairs improve and none get worse. Clips with CER 0 rise from 50% to 90%. Speaker similarity is unchanged. This replicates, on public sentences, what the private chapter showed (`traditional_vs_simplified.md`).
+- **Traditional input hurts intelligibility (E4a).** Converting Traditional to Simplified before synthesis cuts CER from 0.052 to 0.007 (same-seed paired −0.046 [−0.060, −0.032]); 25 of 60 pairs improve and none get worse. Clips with CER 0 rise from 50% to 92%. Speaker similarity is unchanged. This replicates, on public sentences, what the private chapter showed (`traditional_vs_simplified.md`).
 - **Length (E4b).** Up to ~30 characters, CER is 0. From 60 to 212 characters it settles at 0.03–0.04. Similarity peaks at ~30 characters (0.95) and declines slowly to 0.93 at 212. RTF grows from 1.09 to 1.23. No failures or badcase retries at any length.
 - **Reliability.** None of the 644 clips triggered VoxCPM's internal badcase retry or any signal-check flag. One clip (0.2%) had CER > 0.2.
 
@@ -40,9 +40,9 @@ New results:
 |---|---|---|---|
 | Voice Design, same description | 0.378 | [0.351, 0.402] | 135 |
 | Voice Design, different descriptions | 0.202 | [0.190, 0.216] | 300 |
-| controllable cloning, same sentence | 0.845 | [0.782, 0.896] | 30 |
-| controllable cloning, different sentences | 0.794 | [0.778, 0.809] | 135 |
-| ultimate cloning, same sentence | 0.951 | [0.947, 0.955] | 30 |
+| controllable cloning, same sentence | 0.875 | [0.848, 0.900] | 30 |
+| controllable cloning, different sentences | 0.807 | [0.794, 0.820] | 135 |
+| ultimate cloning, same sentence | 0.948 | [0.943, 0.952] | 30 |
 | ultimate cloning, different sentences | 0.879 | [0.875, 0.883] | 135 |
 
 A description narrows the voice only slightly: two runs of the same description are barely more alike than runs of two different descriptions. This confirms the architecture decision to generate a seed once and clone from it.
@@ -51,17 +51,17 @@ A description narrows the voice only slightly: two runs of the same description 
 
 ![E2](p4/e2_emotion_prefix.png)
 
-Emotion-neutral sentence; 6 prefixes (none, 平靜, 開心, 憤怒, 悲傷, 驚訝) × cfg 1.5/2.0/2.5 × 3 voices × 5 seeds = 270 clips. The metric is the emotion2vec+ probability of the target emotion minus its mean for the same voice and cfg without a prefix. The table pools all cfg and voices (n = 45 per prefix); the plot shows per-cfg means, with error bars averaging the per-voice CIs.
+Emotion-neutral sentence; 6 prefixes (none, 平靜, 開心, 憤怒, 悲傷, 驚訝) × cfg 1.5/2.0/2.5 × 3 voices × 5 seeds = 270 clips. The metric is the emotion2vec+ probability of the target emotion minus its mean for the same voice and cfg without a prefix. The shift is estimated within each voice × cfg cell and pooled. Its 95% CI is a stratified two-sample percentile bootstrap: in every resample, both the prefixed clips and the no-prefix baseline are redrawn within each cell, so the baseline's own sampling noise is included. The table pools all cfg and voices (n = 45 per prefix). The plot shows the same estimator pooled over voices for each cfg; per-cell results are in `e2_emotion_prefix.csv`, per-cfg results in `e2_emotion_prefix_by_cfg.csv`.
 
 | prefix → target | Δ P(target) | 95% CI | top-1 = target |
 |---|---|---|---|
-| 平靜 → neutral | +0.338 | [0.201, 0.484] | 47% |
-| 開心 → happy | +0.094 | [−0.038, 0.235] | 38% |
-| 憤怒 → angry | +0.083 | [−0.053, 0.216] | 62% |
-| 驚訝 → surprised | +0.051 | [−0.013, 0.129] | 7% |
-| 悲傷 → sad | +0.039 | [0.001, 0.095] | 2% |
+| 平靜 → neutral | +0.338 | [0.189, 0.482] | 47% |
+| 開心 → happy | +0.094 | [0.012, 0.182] | 38% |
+| 憤怒 → angry | +0.083 | [−0.017, 0.187] | 62% |
+| 驚訝 → surprised | +0.051 | [−0.022, 0.127] | 7% |
+| 悲傷 → sad | +0.039 | [0.006, 0.082] | 2% |
 
-- The expressive prefixes do not reliably produce their emotion. 悲傷's CI excludes 0 only barely, and its classifier top-1 is "sad" in 2% of clips.
+- The expressive prefixes do not reliably produce their emotion. 開心 and 悲傷 have small but detectable shifts (CIs exclude 0), and 憤怒 and 驚訝 do not. Even where detectable, the effect is small: the classifier picks "sad" for 2% of 悲傷 clips, and "happy" for 38% of 開心 clips against 31% without any prefix.
 - The 憤怒 top-1 rate (62%) is not evidence of control: **without any prefix, the classifier already labels 53% of clips angry and 31% happy**, and only 13% neutral.
 - The calm prefix does push delivery toward neutral. This supports the production default for controllable mode, which adds 語氣平穩自然 to every line.
 - Prefixes did not hurt intelligibility (CER 0.001–0.008).
@@ -70,12 +70,12 @@ Emotion-neutral sentence; 6 prefixes (none, 平靜, 開心, 憤怒, 悲傷, 驚�
 
 ## E3 Controllable vs ultimate cloning
 
-Production prompts (controllable with its neutral prefix; ultimate with seed audio + transcript); 3 voices × 10 sentences × 2 seeds, paired by voice, sentence and seed.
+Production prompts (controllable with its neutral prefix; ultimate with seed audio + transcript); 3 voices × 10 sentences × 2 seeds. Each pair shares voice, sentence and sampling seed, so the two modes differ only in the prompt (fixing the seed fixes the initial noise; the two modes still follow different computations).
 
 | metric | controllable | ultimate | paired difference [95% CI] | ultimate better / worse |
 |---|---|---|---|---|
-| CER | 0.016 | 0.014 | −0.002 [−0.007, 0.000] | 1 / 0 |
-| speaker similarity | 0.825 | 0.908 | +0.083 [0.053, 0.119] | 50 / 10 |
+| CER | 0.015 | 0.014 | −0.002 [−0.004, 0.000] | 2 / 0 |
+| speaker similarity | 0.842 | 0.910 | +0.067 [0.051, 0.085] | 55 / 5 |
 
 Ultimate cloning (the project default) is clearly better for voice identity at no intelligibility cost. In this mode the `style` prefix is not sent at all.
 
@@ -83,13 +83,13 @@ Ultimate cloning (the project default) is clearly better for voice identity at n
 
 ![E3/E4a](p4/e3_e4a_paired_cer.png)
 
-10 sentences built around characters whose Simplified form differs (菸, 乾, 髮, 後, 裡, 著, 鬆, 麵, 鐘, 於) × 3 voices × 2 seeds, ultimate cloning, paired by script.
+10 sentences built around characters whose Simplified form differs (菸, 乾, 髮, 後, 裡, 著, 鬆, 麵, 鐘, 於) × 3 voices × 2 seeds, ultimate cloning. Each pair shares voice, sentence and sampling seed and differs only in the script of the text.
 
 | metric | Traditional | Simplified (OpenCC tw2s) | paired difference [95% CI] |
 |---|---|---|---|
-| CER | 0.052 | 0.008 | −0.044 [−0.059, −0.030] |
-| CER = 0 | 50% | 90% | — |
-| speaker similarity | 0.880 | 0.878 | −0.002 [−0.008, 0.003] |
+| CER | 0.052 | 0.007 | −0.046 [−0.060, −0.032] |
+| CER = 0 | 50% | 92% | — |
+| speaker similarity | 0.881 | 0.877 | −0.003 [−0.009, 0.002] |
 
 ## E4b Generation length
 
@@ -125,6 +125,7 @@ No length up to ~40 s of audio broke generation. The CER floor of ~0.03–0.04 f
 - **"≈ 0.8 per chapter":** the estimate was too low. Steady-state RTF on this laptop is ≈ 1.1. Upstream's RTF 0.30 is a vendor figure for an RTX 4090.
 - **Production chapter runs at RTF ≈ 1.4** (median per segment, private chapter, QA enabled) vs ≈ 1.1 here with the same mode and similar seed length. Hypotheses tested and rejected: torch thread count (funasr sets 4 threads when QA loads; no effect, E5b), badcase retries (none), prompt-cache rebuilding (2–4%), clone mode. **Unresolved.** Candidates: memory pressure during those runs (the process reached 12.5 GB RAM, with other GPU applications open), and keeping the QA models resident in the same process.
 - **Not worth optimizing now:** caching the reference prompt saves at most ~4%.
+- **Later observation (P5, not a controlled measurement):** while building the demo, an open game held VRAM (GPU 7.8 of 8.2 GB in use), and VoxCPM2's decoding steps ran about 5× slower until the game was closed. The 1.4 runs also happened with other applications open, so GPU contention is the leading explanation, but it was not measured systematically.
 
 ## Recommendation: `style` field and emotion annotation
 
@@ -137,9 +138,16 @@ Simplify. Keep `style` as an optional schema field (compatibility, controllable/
 
 ## Limitations
 
-- **Small samples.** Most cells have 5–45 clips, and E2b has 9 per emotion. CIs are percentile bootstraps over clips and do not account for correlation between clips of the same voice; with 3 voices, per-voice effects (e.g. 憤怒: narrator −0.09, old_m +0.27) are noisy.
+- **Small samples.** Most cells have 5–45 clips, and E2b has 9 per emotion. CIs are percentile bootstraps over clips (E2: stratified by voice × cfg). They treat clips as independent within a cell and do not model voice as a random effect; with 3 voices, per-voice effects (e.g. 憤怒: narrator −0.09, old_m +0.27) are noisy.
 - **The emotion classifier is not validated on this TTS.** emotion2vec+ labels most prefix-free neutral clips as angry or happy, so absolute probabilities are unreliable. Only differences against the same-voice baseline are used, and "no measurable shift" could partly reflect classifier insensitivity. A listening check of a sample is still advisable.
 - **One ASR.** CER includes Paraformer's own errors, and Paraformer outputs Simplified, which may favour Simplified-trained pronunciation in E4a.
 - **CAM++ similarity values are not comparable** with published Seed-TTS-eval SIM (WavLM).
 - **Three synthetic voices** created by Voice Design; results may differ for other seed audio.
 - **Bit-exactness.** Seeds fix the sampling noise; GPU kernels may still make reruns differ slightly.
+
+## Revision history
+
+- 2026-11-28, after code review:
+  - **E2.** CIs are now a stratified two-sample bootstrap. The first version treated the no-prefix baseline as a fixed number and averaged CI endpoints across voices in the plot. As a result, 開心 and 悲傷 now have CIs excluding 0; the conclusion ("small or no effect") is unchanged.
+  - **E3 and E4a.** These were regenerated so that the compared conditions share a sampling seed; the first version derived a different seed for each condition. E3's similarity gain changed from +0.083 to +0.067, and E4a's CER from 0.008 to 0.007. The conclusions are unchanged.
+  - **Reproducibility.** Results are now stale-checked: changing any setting regenerates and rescores only the affected clips.

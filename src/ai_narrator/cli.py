@@ -257,12 +257,13 @@ def cmd_seed(args, config: Config) -> None:
     from .model import load_model
 
     model = load_model(str(config.model.path), config.model.load_denoiser)
-    generate_candidates(model, voices_path, proj / "voices", config, num_candidates=args.candidates, roles=args.role)
+    generate_candidates(
+        model, voices_path, proj / "voices", config, num_candidates=args.candidates, roles=args.role, seed=args.seed
+    )
 
 
 def cmd_test(args, config: Config) -> None:
-    import soundfile as sf
-
+    from .audio_io import write_audio
     from .model import load_model, model_sample_rate
 
     model = load_model(str(config.model.path), config.model.load_denoiser)
@@ -286,7 +287,7 @@ def cmd_test(args, config: Config) -> None:
     sample_rate = model_sample_rate(model, config.output.sample_rate)
     duration = len(wav) / sample_rate
     output_path = args.output or "test.wav"
-    sf.write(output_path, wav, sample_rate)
+    write_audio(output_path, wav, sample_rate)
     print(f"Saved: {output_path} ({duration:.1f}s audio, {elapsed:.1f}s gen, RTF={elapsed / duration:.2f})")
 
 
@@ -409,6 +410,9 @@ def build_parser() -> argparse.ArgumentParser:
         "-n", "--candidates", type=int, default=None, help="Candidates per role (default: seed.candidates in config, 3)"
     )
     p_seed.add_argument("--select", action="store_true", help="Enter interactive selection mode")
+    p_seed.add_argument(
+        "--seed", type=int, default=None, help="Make candidates reproducible: candidate i uses seed N+i"
+    )
     p_seed.set_defaults(func=cmd_seed)
 
     p_test = sub.add_parser("test", help="Quick single-sentence TTS test")

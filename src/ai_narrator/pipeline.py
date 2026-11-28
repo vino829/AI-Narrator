@@ -26,6 +26,7 @@ import numpy as np
 import soundfile as sf
 
 from . import manifest as mf
+from .audio_io import write_audio
 from .config import Config
 from .model import load_model, model_sample_rate, set_seed
 from .schemas import load_input, load_voices
@@ -628,7 +629,7 @@ def synthesize(
             else:
                 chosen = next(t for t in takes if t["chosen"])
                 duration = len(wav) / sample_rate
-                sf.write(str(target), wav, sample_rate)
+                write_audio(target, wav, sample_rate)
                 if chosen.get("previous"):
                     # The earlier take won: its provenance (origin, seed, timing,
                     # attempt history) was carried into the entry; keep it.
@@ -666,7 +667,7 @@ def synthesize(
     stats["duration_s"] = len(full_audio) / sample_rate if full_audio is not None else 0.0
     if full_audio is not None and output_format in ("wav", "both"):
         full_path = output_dir / full_audio_filename(data)
-        sf.write(str(full_path), full_audio, sample_rate)
+        write_audio(full_path, full_audio, sample_rate, title=full_path.stem)
     if output_format == "wav" and segments_dir.exists():
         shutil.rmtree(segments_dir)
 

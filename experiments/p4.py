@@ -90,9 +90,10 @@ def plan(cfg: dict) -> list[Clip]:
     c = cfg["cfg_value"]
     clips: list[Clip] = []
 
-    def add(**kw):
+    def add(pair: str | None = None, **kw):
+        """`pair`: clips with the same pair id (one per compared condition) share a seed."""
         clip = Clip(**kw)
-        clip.seed = clip_seed(clip.id)
+        clip.seed = clip_seed(pair or clip.id)
         clips.append(clip)
 
     for v in cfg["voices"]:
@@ -114,16 +115,16 @@ def plan(cfg: dict) -> list[Clip]:
         for s, sent in enumerate(cfg["e3"]["sentences"]):
             for r in range(cfg["e3"]["reps"]):
                 for mode in ("controllable", "ultimate"):
-                    add(id=f"E3_{v}_s{s}_r{r}_{mode}", exp="E3", voice=v, mode=mode, text=sent,
-                        prefix=NEUTRAL_STYLE if mode == "controllable" else "", cfg=c,
+                    add(pair=f"E3_{v}_s{s}_r{r}", id=f"E3_{v}_s{s}_r{r}_{mode}", exp="E3", voice=v, mode=mode,
+                        text=sent, prefix=NEUTRAL_STYLE if mode == "controllable" else "", cfg=c,
                         meta={"sentence": s, "rep": r})  # fmt: skip
 
     for v in cfg["voices"]:
         for s, sent in enumerate(cfg["e4a"]["sentences"]):
             for r in range(cfg["e4a"]["reps"]):
                 for script in ("original", "simplified"):
-                    add(id=f"E4a_{v}_s{s}_r{r}_{script}", exp="E4a", voice=v, mode="ultimate", text=sent, cfg=c,
-                        script=script, meta={"sentence": s, "rep": r})  # fmt: skip
+                    add(pair=f"E4a_{v}_s{s}_r{r}", id=f"E4a_{v}_s{s}_r{r}_{script}", exp="E4a", voice=v,
+                        mode="ultimate", text=sent, cfg=c, script=script, meta={"sentence": s, "rep": r})  # fmt: skip
 
     e4b = cfg["e4b"]
     for v in e4b["voices"]:
@@ -196,7 +197,36 @@ class BadcaseCounter:
         sys.stderr = self._stderr
 
 
+def fingerprint(kwargs: dict, seed: int) -> str:
+    """Identity of a generation: the exact generate() kwargs (seed audio by content hash) and the seed."""
+    from ai_narrator.manifest import file_sha256
+
+    material = {k: ("sha256:" + file_sha256(v) if k.endswith("_path") and Path(v).is_file() else v)
+                for k, v in sorted(kwargs.items())}  # fmt: skip
+    blob = json.dumps({"kwargs": material, "seed": seed}, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def is_current(row: dict | None, clip: Clip, kw: dict, fp: str) -> bool:
+    """Does an existing result row still match the planned clip?
+
+    Rows from before fingerprints were recorded are checked on the fields they
+    have (prompt, seed, cfg); any mismatch means the settings changed."""
+    if row is None:
+        return False
+    if "fp" in row:
+        return row["fp"] == fp
+    return row.get("prompt") == kw["text"] and row.get("seed") == clip.seed and row.get("cfg") == clip.cfg
+
+
+def clip_version(row: dict) -> str:
+    return row.get("fp") or f"legacy:{row.get('seed')}:{row.get('prompt')}"
+
+
 def generate(cfg: dict, model, only: set[str] | None = None) -> None:
+    """Generate missing or stale clips. A clip whose settings changed since it was
+    generated (text, voice, cfg, seed, seed audio, timesteps) is regenerated; its
+    score is invalidated through the new fingerprint (see score())."""
     import soundfile as sf
 
     from ai_narrator.model import model_sample_rate, set_seed
@@ -205,27 +235,47 @@ def generate(cfg: dict, model, only: set[str] | None = None) -> None:
     wav_dir, seeds_dir = res / "wav", res / "seeds"
     wav_dir.mkdir(parents=True, exist_ok=True)
     seeds_dir.mkdir(parents=True, exist_ok=True)
-    done = read_jsonl(res / "clips.jsonl")
     sr = model_sample_rate(model, 48000)
 
-    todo = [c for c in seed_clips(cfg) if not (seeds_dir / f"{c.voice}.wav").is_file()]
-    todo += [c for c in plan(cfg) if c.id not in done and (not only or c.exp in only)]
-    log.info("Clips to generate: %d", len(todo))
-    for n, clip in enumerate(todo, 1):
-        kw = build_kwargs(clip, cfg, seeds_dir)
-        set_seed(clip.seed)
-        with BadcaseCounter() as bc:
-            t0 = time.time()
-            wav = np.asarray(model.generate(**kw), dtype=np.float32)
-            gen = time.time() - t0
-        out = seeds_dir / f"{clip.voice}.wav" if clip.exp == "S" else wav_dir / f"{clip.id}.wav"
-        sf.write(str(out), wav, sr)
-        row = {**asdict(clip), "prompt": kw["text"], "gen_time_s": round(gen, 3),
-               "audio_s": round(len(wav) / sr, 3), "badcase_retries": bc.count}  # fmt: skip
-        row["rtf"] = round(gen / row["audio_s"], 3) if row["audio_s"] else None
-        append_jsonl(res / ("seeds.jsonl" if clip.exp == "S" else "clips.jsonl"), row)
-        if n % 20 == 0 or n == len(todo):
-            log.info("generated %d/%d (%s)", n, len(todo), clip.id)
+    def todo_for(clips: list[Clip], rows: dict[str, dict], seeds: bool) -> list[Clip]:
+        out = []
+        for c in clips:
+            if only and not seeds and c.exp not in only:
+                continue
+            kw = build_kwargs(c, cfg, seeds_dir)
+            exists = (seeds_dir / f"{c.voice}.wav").is_file() if seeds else (wav_dir / f"{c.id}.wav").is_file()
+            if not (exists and is_current(rows.get(c.id), c, kw, fingerprint(kw, c.seed))):
+                out.append(c)
+        return out
+
+    # Seed voices first: every cloning clip's fingerprint depends on the seed audio content
+    seed_todo = todo_for(seed_clips(cfg), read_jsonl(res / "seeds.jsonl"), seeds=True)
+    clip_todo = []
+    for phase, todo in (("seed", seed_todo), ("clip", None)):
+        if todo is None:
+            done = read_jsonl(res / "clips.jsonl")
+            todo = todo_for(plan(cfg), done, seeds=False)
+            stale = sum(1 for c in todo if c.id in done)
+            log.info("Clips to generate: %d (%d stale: settings changed since generation)", len(todo), stale)
+            clip_todo = todo
+        elif todo:
+            log.info("Seed voices to generate: %d", len(todo))
+        for n, clip in enumerate(todo, 1):
+            kw = build_kwargs(clip, cfg, seeds_dir)
+            set_seed(clip.seed)
+            with BadcaseCounter() as bc:
+                t0 = time.time()
+                wav = np.asarray(model.generate(**kw), dtype=np.float32)
+                gen = time.time() - t0
+            out = seeds_dir / f"{clip.voice}.wav" if phase == "seed" else wav_dir / f"{clip.id}.wav"
+            sf.write(str(out), wav, sr)
+            row = {**asdict(clip), "prompt": kw["text"], "fp": fingerprint(kw, clip.seed), "gen_time_s": round(gen, 3),
+                   "audio_s": round(len(wav) / sr, 3), "badcase_retries": bc.count}  # fmt: skip
+            row["rtf"] = round(gen / row["audio_s"], 3) if row["audio_s"] else None
+            append_jsonl(res / ("seeds.jsonl" if phase == "seed" else "clips.jsonl"), row)
+            if n % 20 == 0 or n == len(todo):
+                log.info("generated %d/%d %ss (%s)", n, len(todo), phase, clip.id)
+    del clip_todo
 
 
 class EmotionClassifier:
@@ -260,11 +310,21 @@ def score(cfg: dict) -> None:
     res = ROOT / cfg["results_dir"]
     clips = read_jsonl(res / "clips.jsonl")
     done = read_jsonl(res / "scores.jsonl")
-    todo = [c for cid, c in clips.items() if cid not in done]
+    ev = Evaluator(QASettings())
+
+    def fresh(c: dict) -> bool:
+        """A score is reusable only for the same generated audio and the same measurement settings."""
+        sc = done.get(c["id"])
+        if sc is None:
+            return False
+        if "clip_ver" not in sc:  # scored before versions were recorded: valid only for legacy clips
+            return "fp" not in c
+        return sc["clip_ver"] == clip_version(c) and sc.get("measure_id") == ev.measure_id
+
+    todo = [c for c in clips.values() if not fresh(c)]
     log.info("Clips to score: %d", len(todo))
     if not todo:
         return
-    ev = Evaluator(QASettings())
     emo = EmotionClassifier() if any(c["exp"] in ("E2", "E2b") for c in todo) else None
     emb_path = res / "embeddings"
     emb_path.mkdir(exist_ok=True)
@@ -273,8 +333,9 @@ def score(cfg: dict) -> None:
         seed = None if c["mode"] == "design" else str(res / "seeds" / f"{c['voice']}.wav")
         m = ev.evaluate(wav, sr, c["text"], seed)
         np.save(emb_path / f"{c['id']}.npy", ev.speaker.embed(wav, sr))
-        row = {"id": c["id"], "cer": m["cer"], "speaker_sim": m["speaker_sim"], "asr_text": m["asr_text"],
-               "flags": m["flags"], **{f"sig_{k}": v for k, v in m["signal"].items()}}  # fmt: skip
+        row = {"id": c["id"], "clip_ver": clip_version(c), "measure_id": ev.measure_id, "cer": m["cer"],
+               "speaker_sim": m["speaker_sim"], "asr_text": m["asr_text"], "flags": m["flags"],
+               **{f"sig_{k}": v for k, v in m["signal"].items()}}  # fmt: skip
         if emo and c["exp"] in ("E2", "E2b"):
             row.update({f"emo_{k}": v for k, v in emo.scores(wav, sr).items()})
         append_jsonl(res / "scores.jsonl", row)
@@ -401,6 +462,27 @@ def bootstrap_ci(values, n: int = 2000, alpha: float = 0.05, seed: int = 0) -> t
     return float(v.mean()), float(np.quantile(means, alpha / 2)), float(np.quantile(means, 1 - alpha / 2))
 
 
+def bootstrap_diff_ci(
+    strata: list[tuple[np.ndarray, np.ndarray]], n: int = 2000, alpha: float = 0.05, seed: int = 0
+) -> tuple[float, float, float]:
+    """Difference of means (treatment - baseline), pooled over strata weighted by
+    treatment size, with a percentile bootstrap that resamples BOTH groups within
+    each stratum (e.g. voice x cfg), so baseline sampling noise is included."""
+    strata = [(np.asarray(t, float), np.asarray(b, float)) for t, b in strata if len(t) and len(b)]
+    if not strata:
+        return (float("nan"),) * 3  # type: ignore[return-value]
+    w = np.array([len(t) for t, _ in strata], float)
+    w /= w.sum()
+    est = float(sum(wi * (t.mean() - b.mean()) for wi, (t, b) in zip(w, strata, strict=True)))
+    rng = np.random.default_rng(seed)
+    boots = np.zeros(n)
+    for wi, (t, b) in zip(w, strata, strict=True):
+        tm = rng.choice(t, size=(n, t.size), replace=True).mean(axis=1)
+        bm = rng.choice(b, size=(n, b.size), replace=True).mean(axis=1)
+        boots += wi * (tm - bm)
+    return est, float(np.quantile(boots, alpha / 2)), float(np.quantile(boots, 1 - alpha / 2))
+
+
 def cosine_matrix(embs: np.ndarray) -> np.ndarray:
     e = embs / np.linalg.norm(embs, axis=1, keepdims=True)
     return e @ e.T
@@ -494,8 +576,7 @@ def analyze(cfg: dict) -> dict:
             for v in voices:
                 cur = e2[(e2.prefix == emo) & (e2.cfg == g) & (e2.voice == v)]
                 ref = e2[(e2.prefix == "") & (e2.cfg == g) & (e2.voice == v)]
-                diff = cur[f"emo_{target}"].to_numpy() - ref[f"emo_{target}"].mean()
-                m, lo, hi = bootstrap_ci(diff)
+                m, lo, hi = bootstrap_diff_ci([(cur[f"emo_{target}"].to_numpy(), ref[f"emo_{target}"].to_numpy())])
                 rows.append({"emotion": emo, "target": target, "cfg": g, "voice": v, "n": len(cur),
                              "p_target": cur[f"emo_{target}"].mean(), "p_target_baseline": ref[f"emo_{target}"].mean(),
                              "shift": m, "ci_low": lo, "ci_high": hi,
@@ -504,14 +585,23 @@ def analyze(cfg: dict) -> dict:
                              "cer": cur.cer.mean(), "speaker_sim": cur.speaker_sim.mean()})  # fmt: skip
     e2t = pd.DataFrame(rows)
     e2t.to_csv(rep / "e2_emotion_prefix.csv", index=False)
-    pooled = []
+
+    def strata(emo: str, target: str, cfgs) -> list:
+        return [(e2[(e2.prefix == emo) & (e2.cfg == g) & (e2.voice == v)][f"emo_{target}"].to_numpy(),
+                 e2[(e2.prefix == "") & (e2.cfg == g) & (e2.voice == v)][f"emo_{target}"].to_numpy())
+                for g in cfgs for v in voices]  # fmt: skip
+
+    pooled, by_cfg = [], []
     for (emo, target), d in e2t.groupby(["emotion", "target"]):
-        cur = e2[e2.prefix == emo]
-        base = e2[e2.prefix == ""]
-        m, lo, hi = bootstrap_ci(cur[f"emo_{target}"].to_numpy() - base[f"emo_{target}"].mean())
-        pooled.append({"emotion": emo, "target": target, "shift": m, "ci_low": lo, "ci_high": hi, "n": len(cur),
-                       "top1_match": d.top1_match.mean()})  # fmt: skip
+        m, lo, hi = bootstrap_diff_ci(strata(emo, target, cfg["e2"]["cfgs"]))
+        pooled.append({"emotion": emo, "target": target, "shift": m, "ci_low": lo, "ci_high": hi,
+                       "n": int(d.n.sum()), "top1_match": d.top1_match.mean()})  # fmt: skip
+        for g in cfg["e2"]["cfgs"]:
+            m, lo, hi = bootstrap_diff_ci(strata(emo, target, [g]))
+            by_cfg.append({"emotion": emo, "target": target, "cfg": g, "shift": m, "ci_low": lo, "ci_high": hi})
     summary["E2"] = pooled
+    e2c = pd.DataFrame(by_cfg)
+    e2c.to_csv(rep / "e2_emotion_prefix_by_cfg.csv", index=False)
     summary["E2_baseline_top1"] = (
         e2[e2.prefix == ""][[f"emo_{k}" for k in EMOTION_LABELS]].idxmax(axis=1).value_counts().to_dict()
     )
@@ -598,7 +688,7 @@ def analyze(cfg: dict) -> dict:
     (rep / "summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False, default=float), encoding="utf-8"
     )
-    plots(rep, e1t, e2t, e2bt, p3, p4a, g, prof_path)
+    plots(rep, e1t, e2c, e2bt, p3, p4a, g, prof_path)
     return summary
 
 
@@ -622,8 +712,8 @@ def plots(rep: Path, e1t, e2t, e2bt, p3, p4a, g, prof_path: Path) -> None:
     fig, ax = plt.subplots(figsize=(7, 3.5))
     labels = sorted(e2t.emotion.unique())
     for k, cfg_v in enumerate(sorted(e2t.cfg.unique())):
-        d = e2t[e2t.cfg == cfg_v].groupby("emotion").agg(shift=("shift", "mean"), lo=("ci_low", "mean"),
-                                                          hi=("ci_high", "mean")).reindex(labels)  # fmt: skip
+        # one estimate per emotion x cfg, pooled over voices with the stratified bootstrap (not averaged CIs)
+        d = e2t[e2t.cfg == cfg_v].set_index("emotion").rename(columns={"ci_low": "lo", "ci_high": "hi"}).reindex(labels)
         x = np.arange(len(labels)) + (k - 1) * 0.25
         ax.bar(x, d["shift"], width=0.25, label=f"cfg {cfg_v}")
         ax.errorbar(x, d["shift"], yerr=[d["shift"] - d.lo, d.hi - d["shift"]], fmt="none", color="k", lw=0.8)
@@ -631,7 +721,7 @@ def plots(rep: Path, e1t, e2t, e2bt, p3, p4a, g, prof_path: Path) -> None:
     ax.set_xticks(np.arange(len(labels)), [f"{e}→{t}" for e, t in
                   e2t.groupby("emotion").target.first().reindex(labels).items()])  # fmt: skip
     ax.set_ylabel("Δ P(target emotion) vs no prefix")
-    ax.set_title("E2 emotion prefix, controllable cloning (mean of voices, 95% CI)")
+    ax.set_title("E2 emotion prefix, controllable cloning (pooled over voices, 95% CI)")
     ax.legend()
     fig.tight_layout()
     fig.savefig(rep / "e2_emotion_prefix.png", dpi=150)
@@ -681,6 +771,15 @@ def plots(rep: Path, e1t, e2t, e2bt, p3, p4a, g, prof_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _free_gpu() -> None:
+    try:
+        import torch  # pyright: ignore[reportMissingImports]
+
+        torch.cuda.empty_cache()
+    except ImportError:
+        pass
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("stage", choices=["generate", "score", "profile", "threads", "analyze", "all"])
@@ -699,28 +798,33 @@ def main() -> None:
         from ai_narrator.model import load_model
 
         mc = load_config(None).model
-        t0 = time.time()
-        model = load_model(str(mc.path), mc.load_denoiser)
-        load_time = time.time() - t0
-        if (
-            args.stage in ("profile", "all")
-            and (ROOT / cfg["results_dir"] / "seeds").is_dir()
-            and all((ROOT / cfg["results_dir"] / "seeds" / f"{v}.wav").is_file() for v in cfg["voices"])
-        ):
+        seeds_dir = ROOT / cfg["results_dir"] / "seeds"
+
+        def have_seeds() -> bool:
+            return all((seeds_dir / f"{v}.wav").is_file() for v in cfg["voices"])
+
+        def fresh_model():
+            t0 = time.time()
+            m = load_model(str(mc.path), mc.load_denoiser)
+            return m, time.time() - t0
+
+        model, load_time = fresh_model()
+        profiled = False
+        if args.stage in ("profile", "all") and have_seeds():
             profile(cfg, model, load_time)  # needs a fresh model: run before any generation
+            profiled = True
         if args.stage in ("generate", "all"):
             generate(cfg, model, only)
+        if args.stage == "all" and not profiled and have_seeds():
+            # the seed voices were created in this run: reload so E5 measures a freshly loaded model
+            del model
+            _free_gpu()
+            model, load_time = fresh_model()
+            profile(cfg, model, load_time)
         if args.stage in ("threads", "all"):
             profile_threads(cfg, model)
-        if args.stage == "all" and not (ROOT / cfg["results_dir"] / "profile.json").is_file():
-            log.info("Seeds were just created; profiling needs a fresh model: run `p4.py profile` next")
         del model
-        try:
-            import torch  # pyright: ignore[reportMissingImports]
-
-            torch.cuda.empty_cache()
-        except ImportError:
-            pass
+        _free_gpu()
     if args.stage in ("score", "all"):
         score(cfg)
     if args.stage in ("analyze", "all"):

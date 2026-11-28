@@ -43,7 +43,19 @@ def test_plan_sizes_and_unique_ids(p4, cfg):
 def test_seeds_are_deterministic_and_distinct(p4, cfg):
     a, b = p4.plan(cfg), p4.plan(cfg)
     assert [c.seed for c in a] == [c.seed for c in b]
-    assert len({c.seed for c in a}) > 0.99 * len(a)
+    # one seed per generation unit: compared conditions (E3 mode, E4a script) form one unit
+    units = {c.id.rsplit("_", 1)[0] if c.exp in ("E3", "E4a") else c.id for c in a}
+    assert len({c.seed for c in a}) > 0.99 * len(units)
+
+
+@pytest.mark.parametrize("experiment", ["E3", "E4a"])
+def test_paired_conditions_use_same_sampling_seed(p4, cfg, experiment):
+    """Review F2: the compared conditions must differ only in the condition, not the sampling seed."""
+    pairs: dict[str, list[int]] = {}
+    for c in p4.plan(cfg):
+        if c.exp == experiment:
+            pairs.setdefault(c.id.rsplit("_", 1)[0], []).append(c.seed)
+    assert pairs and all(len(s) == 2 and len(set(s)) == 1 for s in pairs.values())
 
 
 def test_build_kwargs_modes(p4, cfg, tmp_path):

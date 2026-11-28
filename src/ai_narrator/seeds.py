@@ -11,10 +11,9 @@ import shutil
 import time
 from pathlib import Path
 
-import soundfile as sf
-
+from .audio_io import write_audio
 from .config import Config
-from .model import model_sample_rate
+from .model import model_sample_rate, set_seed
 from .textnorm import to_model_script
 
 log = logging.getLogger(__name__)
@@ -45,11 +44,13 @@ def generate_candidates(
     config: Config,
     num_candidates: int | None = None,
     roles: list[str] | None = None,
+    seed: int | None = None,
 ) -> list[Path]:
     """Generate candidate seed audios. Returns the files written.
 
     Without `roles`, only roles missing seed_audio are processed; with
-    `roles`, exactly those (even if they already have a seed).
+    `roles`, exactly those (even if they already have a seed). With `seed`,
+    candidate i of every role uses seed + i, so candidates are reproducible.
     """
     voices_path = Path(voices_path)
     output_dir = Path(output_dir)
@@ -79,6 +80,8 @@ def generate_candidates(
         log.info("--- Role: %s --- description: %s", role, desc)
 
         for i in range(num_candidates):
+            if seed is not None:
+                set_seed(seed + i)
             t0 = time.time()
             wav = model.generate(
                 text=prompt,
@@ -88,7 +91,7 @@ def generate_candidates(
             elapsed = time.time() - t0
             duration = len(wav) / sample_rate
             out_path = output_dir / f"{role}_candidate_{i}.wav"
-            sf.write(str(out_path), wav, sample_rate)
+            write_audio(out_path, wav, sample_rate)
             written.append(out_path)
             log.info(
                 "  [%d/%d] %s (%.1fs audio, %.1fs gen, RTF=%.2f)",
