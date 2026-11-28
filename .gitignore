@@ -39,3 +39,9 @@ Thumbs.db
 
 # Code-review hand-off notes (kept local)
 review/
+
+# Internal working notes (kept local, not published)
+AGENTS.md
+CLAUDE.md
+docs/reference/progress.md
+docs/reference/roadmap.md
